@@ -217,16 +217,17 @@ X-Title: Dayboard
 
 No other headers. `X-OpenRouter-Metadata` is not sent. The key never appears in the browser bundle, in Dayboard's JSON responses, or in logs.
 
-The body has only these keys: `model`, `messages`, `max_tokens`, `temperature`, `stream`, `provider`.
+The body has only these keys: `model`, `messages`, `max_tokens`, `temperature`, `reasoning`, `stream`, `provider`.
 
 ```json
 {
   "model": "<one exact id from the qualified free allowlist>",
   "temperature": 0.3,
-  "max_tokens": 800,
+  "max_tokens": 1200,
+  "reasoning": { "enabled": false },
   "stream": true,
   "provider": {
-    "allow_fallbacks": false,
+    "allow_fallbacks": true,
     "data_collection": "deny"
   },
   "messages": [
@@ -235,7 +236,7 @@ The body has only these keys: `model`, `messages`, `max_tokens`, `temperature`, 
 }
 ```
 
-When `OPENROUTER_REQUIRE_ZDR=true`, `provider` also contains `"zdr": true`. When it is not true, the `zdr` key is absent.
+When `OPENROUTER_REQUIRE_ZDR=true`, `provider` also contains `"zdr": true`. When it is not true, the `zdr` key is absent. Reasoning is explicitly disabled because free reasoning routes can spend the entire output budget before emitting any answer content.
 
 The body does not contain `tools`, `tool_choice`, `plugins`, `models`, `route`, `user`, `prompt`, `debug`, `response_format`, or `prediction`.
 
@@ -450,9 +451,9 @@ Current goal plus current month plus task summary plus finance is the union: `go
 
 `OPENROUTER_FREE_MODELS` is a comma-separated list of exact model ids. An id is qualified only when `GET https://openrouter.ai/api/v1/models` returns that exact id and its live `pricing.prompt` and `pricing.completion` are `"0"`, with `pricing.request` absent or `"0"` (`openrouter/free` omits it). The server caches a successful list for six hours. If the list cannot be fetched and the cache is empty, chat returns `misconfigured` and does not call the completions endpoint.
 
-Attempt order is the allowlist order, skipping ids that are not qualified. When the allowlist contains `openrouter/free`, the server may append up to three other live models whose id ends in `:free`, whose pricing is zero, whose modalities include text, and which are not tagged as reasoning, tool-call, omni, thinking, nano, or lightning variants. Extras are ordered newest first, skipping the router's own `recursive` family so a router stall does not repeat the same underlying model. It never sends a paid id. A 402 marks that id unqualified until the process restarts; a 429 cools that id down for two minutes. At most four attempts happen before any text is streamed.
+Attempt order is the allowlist order, skipping ids that are not qualified. Only configured ids are tried; the server does not append other free models. It never sends a paid id. At most two allowlisted ids are attempted before any text is streamed.
 
-Before any assistant text is forwarded to the browser, a failed attempt may try the next qualified id. The privacy object stays as specified, including `zdr: true` when it is required. The server does not drop `data_collection: "deny"` and does not set `allow_fallbacks` to true.
+Before any assistant text is forwarded to the browser, a failed attempt may try the next qualified id. The privacy object stays as specified, including `zdr: true` when it is required. The server does not drop `data_collection: "deny"`. `allow_fallbacks: true` lets OpenRouter choose another endpoint for the selected free model when one endpoint is throttled; the data policy still filters those endpoints, and no paid model becomes a candidate.
 
 An attempt is a failure before stream when the completions call returns 402, 404, 408, 502, or 503, or the HTTP status is 200 and the stream ends before any non-empty `delta.content` was forwarded. OpenRouter 429 tries the next qualified id under that same before-stream rule. If every remaining id returns 429, the client receives `provider_rate_limited`.
 

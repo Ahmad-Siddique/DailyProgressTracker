@@ -43,7 +43,6 @@ type ModelInfo = {
     input_modalities?: string[];
     output_modalities?: string[];
   };
-  created?: number;
 };
 
 type ModelsCache = {
@@ -53,15 +52,11 @@ type ModelsCache = {
 
 let modelsCache: ModelsCache | null = null;
 const CACHE_MS = 6 * 60 * 60 * 1000;
-const RETRY_COOLDOWN_MS = 2 * 60 * 1000;
-const MAX_ATTEMPTS = 4;
-const unqualifiedThisRun = new Set<string>();
-const cooldownUntil = new Map<string, number>();
+const MAX_ATTEMPTS = 2;
+const MAX_OUTPUT_TOKENS = 1200;
 
 export function resetOpenRouterTestState(): void {
   modelsCache = null;
-  unqualifiedThisRun.clear();
-  cooldownUntil.clear();
 }
 
 export function parseAllowlist(): string[] {
@@ -129,50 +124,25 @@ async function fetchModels(
 }
 
 /**
- * Allowlist order first. When the allowlist contains `openrouter/free`, the
- * router may be followed by other live zero-priced text models. A paid model
- * is never a candidate.
+ * Only the configured allowlist is tried, in order. Every candidate is
+ * verified free and text-capable; a paid model is never a candidate.
  */
-function candidatesFor(
+function qualifiedModels(
   allowlist: string[],
   models: ModelInfo[],
-  now: number,
-): { candidates: string[]; qualified: string[] } {
+): string[] {
   const byId = new Map(models.map((m) => [m.id, m]));
-  const qualified = allowlist.filter((id) => {
+  return allowlist.filter((id) => {
     const model = byId.get(id);
-    return model != null && isFreeModel(model);
+    return model != null && isFreeModel(model) && isTextModel(model);
   });
-
-  const all = [...qualified];
-  if (allowlist.includes("openrouter/free")) {
-    const extras = models
-      .filter(
-        (m) =>
-          m.id !== "openrouter/free" &&
-          m.id.endsWith(":free") &&
-          isFreeModel(m) &&
-          isTextModel(m) &&
-          !/(reasoning|toolcall|omni|thinking|nano|lightning|recursive)/i.test(m.id),
-      )
-      .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
-      .map((m) => m.id)
-      .filter((id) => !all.includes(id))
-      .slice(0, 3);
-    all.push(...extras);
-  }
-
-  const candidates = all.filter((id) => {
-    if (unqualifiedThisRun.has(id)) return false;
-    return (cooldownUntil.get(id) ?? 0) <= now;
-  });
-
-  return { candidates, qualified };
 }
 
 function buildProvider(): Record<string, unknown> {
+  // Provider fallback only chooses another endpoint for the selected free
+  // model, and `data_collection: "deny"` still filters those endpoints.
   const provider: Record<string, unknown> = {
-    allow_fallbacks: false,
+    allow_fallbacks: true,
     data_collection: "deny",
   };
   if (process.env.OPENROUTER_REQUIRE_ZDR === "true") {
@@ -276,7 +246,8 @@ async function attemptModel(
       body: JSON.stringify({
         model: modelId,
         temperature: 0.3,
-        max_tokens: 1200,
+        max_tokens: MAX_OUTPUT_TOKENS,
+        reasoning: { enabled: false },
         stream: true,
         provider: buildProvider(),
         messages,
@@ -289,11 +260,9 @@ async function attemptModel(
       return failure({ retry: false, authFailure: true });
     }
     if (res.status === 402) {
-      unqualifiedThisRun.add(modelId);
       return failure();
     }
     if (res.status === 429) {
-      cooldownUntil.set(modelId, Date.now() + RETRY_COOLDOWN_MS);
       return failure({ rateLimited: true });
     }
     if (res.status === 404) {
@@ -390,12 +359,9 @@ export async function streamOpenRouterChat(
     return { ok: false, code: "misconfigured" };
   }
 
-  const { candidates, qualified } = candidatesFor(allowlist, models, now);
+  const candidates = qualifiedModels(allowlist, models);
   if (candidates.length === 0) {
-    return {
-      ok: false,
-      code: qualified.length > 0 ? "provider_rate_limited" : "free_model_unavailable",
-    };
+    return { ok: false, code: "free_model_unavailable" };
   }
 
   const origin =
@@ -414,7 +380,8 @@ export async function streamOpenRouterChat(
   lastRecordedBody = {
     model: "pending",
     temperature: 0.3,
-    max_tokens: 1200,
+    max_tokens: MAX_OUTPUT_TOKENS,
+    reasoning: { enabled: false },
     stream: true,
     provider: buildProvider(),
     messages,

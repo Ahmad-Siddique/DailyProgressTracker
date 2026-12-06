@@ -170,10 +170,24 @@ describe("fake OpenRouter", () => {
     expect(result.ok).toBe(true);
     expect(model).toBe("baidu/free:free");
     if (result.ok) expect(result.modelId).toBe("baidu/free:free");
+    const body = state.calls.find((c) => c.url.includes("completions"))
+      ?.body as
+      | {
+          max_tokens?: number;
+          reasoning?: Record<string, unknown>;
+          provider?: Record<string, unknown>;
+        }
+      | undefined;
+    expect(body?.provider).toEqual({
+      allow_fallbacks: true,
+      data_collection: "deny",
+    });
+    expect(body?.reasoning).toEqual({ enabled: false });
+    expect(body?.max_tokens).toBe(1200);
   });
 
-  it("falls back to another zero-priced model after a router 429", async () => {
-    process.env.OPENROUTER_FREE_MODELS = "openrouter/free";
+  it("falls back to the next allowlisted free model after a router 429", async () => {
+    process.env.OPENROUTER_FREE_MODELS = "openrouter/free,baidu/free:free";
     const state: FakeOpenRouterState = {
       models: [
         {
@@ -227,6 +241,52 @@ describe("fake OpenRouter", () => {
       .map((c) => (c.body as { model: string }).model);
     expect(models).toEqual(["openrouter/free", "baidu/free:free"]);
     expect(models).not.toContain("paid/model");
+  });
+
+  it("does not append free models outside the allowlist", async () => {
+    process.env.OPENROUTER_FREE_MODELS = "openrouter/free";
+    const state: FakeOpenRouterState = {
+      models: [
+        {
+          id: "openrouter/free",
+          pricing: { prompt: "0", completion: "0" },
+        },
+        {
+          id: "baidu/free:free",
+          pricing: { prompt: "0", completion: "0" },
+        },
+      ],
+      responses: new Map([
+        ["openrouter/free", { status: 429, body: "busy" }],
+        [
+          "baidu/free:free",
+          {
+            status: 200,
+            stream: [
+              'data: {"choices":[{"delta":{"content":"saved"}}]}\n\n',
+              "data: [DONE]\n\n",
+            ],
+          },
+        ],
+      ]),
+      calls: [],
+      forwardedDelta: false,
+    };
+    const deps = createFakeOpenRouter(state);
+    const result = await streamOpenRouterChat(
+      {
+        context: context(),
+        userMessages: [{ role: "user", content: "hello" }],
+        onDelta: () => {},
+        onModel: () => {},
+      },
+      { ...deps, retryDelayMs: 0, sleepFn: async () => {} },
+    );
+    expect(result).toEqual({ ok: false, code: "provider_rate_limited" });
+    const models = state.calls
+      .filter((c) => c.url.includes("completions"))
+      .map((c) => (c.body as { model: string }).model);
+    expect(models).toEqual(["openrouter/free"]);
   });
 
   it("returns free_model_unavailable when no allowlist id is free", async () => {
