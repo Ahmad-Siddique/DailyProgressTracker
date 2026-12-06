@@ -21,16 +21,25 @@ const sora = Sora({
 
 export const metadata: Metadata = {
   title: "Dayboard",
-  description: "Private daily tracker",
+  description: "Private daily tracker for tasks, goals, money, and savings.",
+  applicationName: "Dayboard",
   manifest: "/manifest.webmanifest",
+  formatDetection: { telephone: false, email: false, address: false },
   appleWebApp: {
     capable: true,
     title: "Dayboard",
     statusBarStyle: "default",
   },
+  other: {
+    // Next emits the standard mobile-web-app-capable; older iOS still reads this.
+    "apple-mobile-web-app-capable": "yes",
+  },
 };
 
 export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#faf9f7" },
     { media: "(prefers-color-scheme: dark)", color: "#161412" },

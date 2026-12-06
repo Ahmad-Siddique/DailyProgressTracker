@@ -22,11 +22,11 @@ AI, Export, account deletion, and purchase are disabled offline with the text "A
 
 ### Sign-out
 
-If the outbox is empty, sign-out clears this owner's IndexedDB and the session. If the outbox has jobs, the confirm states the count and that those edits are only on this device. Cancel returns to the app with the queue intact. Confirm deletes the local database and the session, then the queued edits are gone.
+If the outbox is empty, sign-out clears this owner's IndexedDB, the private page-shell cache, and the session. If the outbox has jobs, the confirm states the count and that those edits are only on this device. Cancel returns to the app with the queue intact. Confirm deletes the local database and the private shell cache, then the session, so a later account cannot read the previous account's rendered pages offline. The public offline fallback and static build assets stay cached. A session that expires and returns as a different user clears the shell cache before the new account renders.
 
 ## Data ownership and constraints
 
-The service worker caches the app shell and static build assets only. Cache keys are separate from user data. The worker does not cache `/api/*`, Supabase REST or auth responses, HTML that embeds records, AI streams, or CSV and backup downloads.
+The service worker uses three caches. `dayboard-public-*` holds the dependency-free offline fallback. `dayboard-shell-*` holds navigation HTML that was rendered for the signed-in owner, and is deleted on sign-out or owner change. `dayboard-static-*` holds hashed build assets and images. The worker does not cache `/api/*`, Supabase REST or auth responses, AI streams, or CSV and backup downloads.
 
 IndexedDB database name is `dayboard:{userId}`. A second owner on the same browser gets a different database. The worker does not read these databases.
 
@@ -53,7 +53,7 @@ Online reads go to Supabase with the user JWT and update `records`. Offline read
 
 Online writes try the network first. On a network failure they become outbox jobs. On a 409 they become conflicts and are not retried blindly. On a 401 the session shows signed-out and the queue pauses until the owner signs in again as the same user. A different user cannot replay the first user's database; the database name will not match, and sign-in does not open another user's IndexedDB.
 
-The service worker serves the shell for navigations when the network fails, then the client renders from IndexedDB. It does not answer `/api/ai/chat` from cache. A cached shell has no chat transcript in it.
+The service worker serves the cached shell for navigations when the network fails, then the client renders from IndexedDB. It does not answer `/api/ai/chat` from cache. A cached shell has no chat transcript in it, and only HTML responses are stored as shell entries.
 
 Push registration stores `push_subscriptions` only while reminders are enabled. The push payload for a savings reminder omits amounts when `hide_amounts_on_lock_screen` is true (A-6). The in-app inbox is the fallback when push is missing or denied.
 

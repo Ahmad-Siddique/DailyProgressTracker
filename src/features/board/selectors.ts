@@ -93,7 +93,7 @@ export type TaskSummary = {
   }>;
 };
 
-function completedOnLocalDate(
+export function completedOnLocalDate(
   completedAt: string | null,
   timezone: string,
 ): string | null {
@@ -201,3 +201,68 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
   in_progress: "In Progress",
   done: "Done",
 };
+
+export type BoardDayActivity = {
+  completed: TaskRow[];
+  plannedOpen: TaskRow[];
+};
+
+export function selectBoardDayActivity(
+  tasks: TaskRow[],
+  localDate: string,
+  timezone: string,
+): BoardDayActivity {
+  const completed = tasks
+    .filter(
+      (t) =>
+        t.status === "done" &&
+        completedOnLocalDate(t.completedAt, timezone) === localDate,
+    )
+    .sort((a, b) => a.title.localeCompare(b.title));
+
+  const completedIds = new Set(completed.map((t) => t.id));
+  const plannedOpen = tasks
+    .filter(
+      (t) =>
+        t.localDate === localDate &&
+        t.status !== "done" &&
+        !completedIds.has(t.id),
+    )
+    .sort((a, b) => a.position.localeCompare(b.position));
+
+  return { completed, plannedOpen };
+}
+
+export function tasksForDaySnapshot(
+  tasks: TaskRow[],
+  localDate: string,
+  timezone: string,
+): TaskRow[] {
+  const ids = new Set<string>();
+  const out: TaskRow[] = [];
+  const add = (t: TaskRow) => {
+    if (ids.has(t.id)) return;
+    ids.add(t.id);
+    out.push(t);
+  };
+  for (const t of tasks) {
+    if (t.localDate === localDate) add(t);
+    if (
+      t.status === "done" &&
+      completedOnLocalDate(t.completedAt, timezone) === localDate
+    ) {
+      add(t);
+    }
+  }
+  const order: Record<TaskStatus, number> = {
+    done: 0,
+    in_progress: 1,
+    todo: 2,
+    backlog: 3,
+  };
+  return out.sort(
+    (a, b) =>
+      order[a.status] - order[b.status] ||
+      a.title.localeCompare(b.title),
+  );
+}

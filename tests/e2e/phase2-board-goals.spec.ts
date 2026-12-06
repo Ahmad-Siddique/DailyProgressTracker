@@ -74,13 +74,17 @@ test.describe("Phase 2 board and goals", () => {
   test("5 — bulk paste 50 items shows 2% after one done", async ({ page }) => {
     await page.goto("/goals");
     const goalTitle = `Bulk goal ${Date.now()}`;
-    await page.getByLabel("Add goal").fill(goalTitle);
-    await page.getByRole("button", { name: "Save goal" }).click();
+    await page.getByRole("button", { name: "New goal" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name").fill(goalTitle);
+    await dialog.getByRole("button", { name: "Create goal" }).click();
+    await expect(dialog).toBeHidden();
     await page.getByRole("link", { name: goalTitle }).click();
     const lines = Array.from({ length: 50 }, (_, i) => `Item ${i + 1}`).join(
       "\n",
     );
-    await page.getByLabel("Paste items").fill(lines);
+    await page.getByText("Add many at once").click();
+    await page.getByLabel("Paste items, one per line").fill(lines);
     await expect(page.getByTestId("bulk-preview")).toContainText("50 items");
     await page.getByRole("button", { name: "Insert 50 items" }).click();
     await expect(page.getByTestId("goal-progress")).toContainText("0 of 50");
@@ -92,6 +96,10 @@ test.describe("Phase 2 board and goals", () => {
     await expect(page.getByTestId("goal-progress")).toContainText(
       "1 of 50 (2%)",
     );
+
+    page.once("dialog", (confirm) => void confirm.accept());
+    await page.getByRole("button", { name: "Delete", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/goals$/, { timeout: 15_000 });
   });
 
   test("6 — navigation includes Board and Goals", async ({ page }) => {
@@ -111,10 +119,17 @@ test.describe("Phase 2 board and goals", () => {
 
     await page.goto("/goals");
     const goalTitle = `A11y goal ${Date.now()}`;
-    await page.getByLabel("Add goal").fill(goalTitle);
-    await page.getByRole("button", { name: "Save goal" }).click();
+    await page.getByRole("button", { name: "New goal" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name").fill(goalTitle);
+    await dialog.getByRole("button", { name: "Create goal" }).click();
+    await expect(dialog).toBeHidden();
     await page.getByRole("link", { name: goalTitle }).click();
     axe = await new AxeBuilder({ page }).analyze();
     expect(axe.violations.filter((v) => v.impact === "critical")).toEqual([]);
+
+    page.once("dialog", (confirm) => void confirm.accept());
+    await page.getByRole("button", { name: "Delete", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/goals$/, { timeout: 15_000 });
   });
 });

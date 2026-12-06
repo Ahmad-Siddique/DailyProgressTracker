@@ -82,6 +82,12 @@
       );
   }
 
+  @media (display-mode: standalone) {
+    body {
+      padding-top: env(safe-area-inset-top);
+    }
+  }
+
   .dark body {
     background-image:
       radial-gradient(

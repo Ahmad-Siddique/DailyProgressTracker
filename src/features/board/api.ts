@@ -165,7 +165,7 @@ export async function moveTask(
 export async function updateTaskDetails(
   supabase: BrowserSupabase,
   task: DbTask,
-  input: { title: string; notes: string | null },
+  input: { title: string; notes: string | null; goalItemId?: string | null },
 ): Promise<{ ok: true; task: DbTask } | { ok: false; error: string }> {
   const title = input.title.trim();
   if (!title) return { ok: false, error: "Title is required." };
@@ -176,6 +176,9 @@ export async function updateTaskDetails(
     .update({
       title,
       notes,
+      ...(input.goalItemId !== undefined
+        ? { goal_item_id: input.goalItemId }
+        : {}),
       version: task.version + 1,
     })
     .eq("id", task.id)
@@ -199,7 +202,7 @@ export async function deleteTask(
 
 export async function linkTaskToItem(
   supabase: BrowserSupabase,
-  task: DbTask,
+  task: Pick<DbTask, "id" | "version">,
   goalItemId: string | null,
 ): Promise<{ ok: true; task: DbTask } | { ok: false; error: string }> {
   const { data, error } = await supabase

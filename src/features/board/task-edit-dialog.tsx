@@ -11,10 +11,13 @@ export function TaskEditDialog({
   open,
   title,
   description,
+  goals,
+  goalItemId,
   saving,
   error,
   onTitleChange,
   onDescriptionChange,
+  onGoalItemChange,
   onClose,
   onSave,
   onDelete,
@@ -23,10 +26,17 @@ export function TaskEditDialog({
   open: boolean;
   title: string;
   description: string;
+  goals: Array<{
+    id: string;
+    title: string;
+    items: Array<{ id: string; title: string }>;
+  }>;
+  goalItemId: string | null;
   saving: boolean;
   error: string | null;
   onTitleChange: (value: string) => void;
   onDescriptionChange: (value: string) => void;
+  onGoalItemChange: (value: string | null) => void;
   onClose: () => void;
   onSave: () => void;
   onDelete?: () => void;
@@ -86,6 +96,28 @@ export function TaskEditDialog({
               placeholder="Optional details…"
               onChange={(e) => onDescriptionChange(e.target.value)}
             />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="task-edit-goal">Linked sub-goal</Label>
+            <select
+              id="task-edit-goal"
+              className="db-input"
+              value={goalItemId ?? ""}
+              onChange={(e) => onGoalItemChange(e.target.value || null)}
+            >
+              <option value="">None</option>
+              {goals.map((goal) =>
+                goal.items.length > 0 ? (
+                  <optgroup key={goal.id} label={goal.title}>
+                    {goal.items.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null,
+              )}
+            </select>
           </div>
           {error ? (
             <p className="text-sm text-destructive" role="alert">

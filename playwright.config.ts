@@ -158,6 +158,24 @@ export default defineConfig({
         viewport: { width: 360, height: 780 },
       },
     },
+    {
+      name: "phase6-desktop",
+      testMatch: /phase6-goals-.*\.spec\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: phase1Base,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
+    {
+      name: "phase6-phone",
+      testMatch: /phase6-goals-.*\.spec\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: phase1Base,
+        viewport: { width: 360, height: 780 },
+      },
+    },
   ],
   webServer: [
     {

@@ -285,7 +285,7 @@ export function QuickAdd({
           return;
         }
         await queryClient.invalidateQueries({ queryKey: ["goal-detail", goalId] });
-        await queryClient.invalidateQueries({ queryKey: ["goals-progress"] });
+        await queryClient.invalidateQueries({ queryKey: ["goals-overview"] });
         setTitle("");
         setOpen(false);
       }

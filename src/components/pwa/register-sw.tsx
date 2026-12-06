@@ -4,20 +4,10 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { isQuickAddDirty } from "@/lib/pwa/idb";
 
-function isLocalDevHost() {
-  if (typeof window === "undefined") return false;
-  const h = window.location.hostname;
-  return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
-}
-
 function shouldSkipServiceWorker() {
-  return process.env.NODE_ENV === "development" || isLocalDevHost();
-}
-
-async function clearServiceWorkerCaches() {
-  if (!("caches" in window)) return;
-  const keys = await caches.keys();
-  await Promise.all(keys.map((k) => caches.delete(k)));
+  // Registrations stay off in `next dev` (HMR chunks go stale) but work for a
+  // production build on localhost, which is a secure context too.
+  return process.env.NODE_ENV === "development";
 }
 
 async function unregisterAllServiceWorkers() {
@@ -34,15 +24,14 @@ export function RegisterServiceWorker() {
     if (!("serviceWorker" in navigator)) return;
 
     if (shouldSkipServiceWorker()) {
-      void (async () => {
-        await unregisterAllServiceWorkers();
-        await clearServiceWorkerCaches();
-      })();
+      // Drop stale dev registrations, but leave Cache Storage alone: another
+      // tab may be running the production build on the same origin.
+      void unregisterAllServiceWorkers();
       return;
     }
 
     void navigator.serviceWorker
-      .register("/sw.js", { scope: "/" })
+      .register("/sw.js", { scope: "/", updateViaCache: "none" })
       .then((reg) => {
         if (reg.waiting) setWaiting(reg.waiting);
         reg.addEventListener("updatefound", () => {
@@ -64,10 +53,25 @@ export function RegisterServiceWorker() {
     };
   }, []);
 
-  function refresh() {
+  async function refresh() {
     if (isQuickAddDirty()) return;
-    waiting?.postMessage({ type: "SKIP_WAITING" });
+    const worker = waiting;
+    if (!worker) return;
     setDismissed(false);
+    // Wait for the new worker to take control before reloading, otherwise the
+    // old worker serves the page again and the banner reappears.
+    await new Promise<void>((resolve) => {
+      const onChange = () => {
+        navigator.serviceWorker.removeEventListener(
+          "controllerchange",
+          onChange,
+        );
+        resolve();
+      };
+      navigator.serviceWorker.addEventListener("controllerchange", onChange);
+      worker.postMessage({ type: "SKIP_WAITING" });
+      window.setTimeout(resolve, 3000);
+    });
     window.location.reload();
   }
 
@@ -85,7 +89,7 @@ export function RegisterServiceWorker() {
           <span className="text-primary">●</span> Update ready
         </span>
         <div className="flex gap-2">
-          <Button type="button" size="sm" onClick={() => refresh()}>
+          <Button type="button" size="sm" onClick={() => void refresh()}>
             Refresh
           </Button>
           <Button
@@ -98,11 +102,6 @@ export function RegisterServiceWorker() {
           </Button>
         </div>
       </div>
-      {isQuickAddDirty() ? (
-        <p className="mt-1 px-4 text-xs text-muted-foreground md:px-8 lg:px-10">
-          Finish or discard Quick Add before refreshing.
-        </p>
-      ) : null}
     </div>
   );
 }

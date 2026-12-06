@@ -27,4 +27,4 @@ Record results in `docs/DEVICE_PASS.md`.
 ## Known gaps (honest)
 
 - **Full offline op matrix** — replay/outbox covers `task_create`, `move_task`, `expense_create`, `expense_update`, and `savings_withdrawal` only; contributions, goal items, and other writes are still online-only (matrix + E2E coverage TODO).
-- **Push subscribe** — `push_subscriptions` schema and dispatch API exist; client subscribe/register flow and Settings wiring are still TODO.
+- **Push subscribe** — `push_subscriptions` schema, client subscribe/register flow, Settings wiring, and the service worker push handler exist. Delivery still needs a VAPID key pair and a sender for due reminders.

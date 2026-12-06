@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -34,7 +35,9 @@ import {
   moveTask,
   updateTaskDetails,
 } from "@/features/board/api";
+import { BoardDayPanel } from "@/features/board/board-day-panel";
 import { TaskEditDialog } from "@/features/board/task-edit-dialog";
+import { ownerClock } from "@/lib/clock";
 import {
   BOARD_COLUMNS,
   STATUS_LABEL,
@@ -63,8 +66,15 @@ function sortByPosition(rows: TaskRow[]): TaskRow[] {
   return [...rows].sort((a, b) => a.position.localeCompare(b.position));
 }
 
+type TaskGoalLabel = {
+  goalId: string;
+  goalTitle: string;
+  itemTitle: string;
+};
+
 function TaskCard({
   task,
+  goalLabel,
   onMove,
   onEdit,
   pending,
@@ -72,6 +82,7 @@ function TaskCard({
   blockEditUntil,
 }: {
   task: ReturnType<typeof mapTaskRow>;
+  goalLabel?: TaskGoalLabel;
   onMove: (status: TaskStatus) => void;
   onEdit: () => void;
   pending: boolean;
@@ -180,6 +191,15 @@ function TaskCard({
           </ul>
         </details>
       </div>
+      {goalLabel ? (
+        <Link
+          href={`/goals/${goalLabel.goalId}`}
+          className="mt-1.5 block truncate text-xs text-primary underline-offset-2 hover:underline"
+          onClick={(event) => event.stopPropagation()}
+        >
+          Goal · {goalLabel.goalTitle} · {goalLabel.itemTitle}
+        </Link>
+      ) : null}
       <p className="sr-only">Status: {STATUS_LABEL[task.status]}</p>
     </article>
   );
@@ -189,6 +209,7 @@ function BoardColumn({
   col,
   items,
   pendingIds,
+  goalLabels,
   onMove,
   onEdit,
   editingTaskId,
@@ -197,6 +218,7 @@ function BoardColumn({
   col: (typeof BOARD_COLUMNS)[number];
   items: ReturnType<typeof mapTaskRow>[];
   pendingIds: Set<string>;
+  goalLabels: Map<string, TaskGoalLabel>;
   onMove: (taskId: string, status: TaskStatus) => void;
   onEdit: (taskId: string) => void;
   editingTaskId: string | null;
@@ -230,6 +252,7 @@ function BoardColumn({
                 <li key={task.id} className="relative overflow-visible">
                   <TaskCard
                     task={task}
+                    goalLabel={goalLabels.get(task.id)}
                     pending={pendingIds.has(task.id)}
                     isEditing={editingTaskId === task.id}
                     blockEditUntil={blockEditUntil}
@@ -260,10 +283,13 @@ export function BoardView() {
     taskId: string;
     title: string;
     description: string;
+    goalItemId: string | null;
   } | null>(null);
+  const [goalFilter, setGoalFilter] = React.useState<string>("all");
   const [editSaving, setEditSaving] = React.useState(false);
   const [editDeleting, setEditDeleting] = React.useState(false);
   const [editError, setEditError] = React.useState<string | null>(null);
+  const [boardTab, setBoardTab] = React.useState<"board" | "day">("board");
   const dbById = React.useRef<Map<string, DbTask>>(new Map());
   const [dbReady, setDbReady] = React.useState(0);
 
@@ -334,13 +360,80 @@ export function BoardView() {
     });
   }, [userId, online, syncDbMap]);
 
+  const { data: ownerTz = "Asia/Karachi" } = useQuery({
+    queryKey: ["profile-timezone"],
+    queryFn: async () => {
+      const supabase = createClient();
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user) return "Asia/Karachi";
+      const { data } = await supabase
+        .from("profiles")
+        .select("timezone")
+        .eq("id", userData.user.id)
+        .maybeSingle();
+      return (data as { timezone: string } | null)?.timezone ?? "Asia/Karachi";
+    },
+  });
+
+  const todayLocal = React.useMemo(
+    () => ownerClock({ timezone: ownerTz }, new Date()).localDate,
+    [ownerTz],
+  );
+
+  const { data: goalMap } = useQuery({
+    queryKey: ["board-goal-map"],
+    enabled: online,
+    queryFn: async () => {
+      const supabase = createClient();
+      const [goalsResult, itemsResult] = await Promise.all([
+        supabase
+          .from("goals")
+          .select("id, title, archived_at")
+          .order("position", { ascending: true }),
+        supabase.from("goal_items").select("id, goal_id, title"),
+      ]);
+      if (goalsResult.error) throw goalsResult.error;
+      if (itemsResult.error) throw itemsResult.error;
+      const goals = (goalsResult.data ?? []) as Array<{
+        id: string;
+        title: string;
+        archived_at: string | null;
+      }>;
+      const items = (itemsResult.data ?? []) as Array<{
+        id: string;
+        goal_id: string;
+        title: string;
+      }>;
+      return {
+        goals,
+        items,
+        goalById: new Map(goals.map((goal) => [goal.id, goal])),
+        itemById: new Map(items.map((item) => [item.id, item])),
+      };
+    },
+  });
+
+  const goalOptions = React.useMemo(
+    () =>
+      (goalMap?.goals ?? [])
+        .filter((goal) => goal.archived_at == null)
+        .map((goal) => ({
+          id: goal.id,
+          title: goal.title,
+          items: (goalMap?.items ?? [])
+            .filter((item) => item.goal_id === goal.id)
+            .map((item) => ({ id: item.id, title: item.title })),
+        })),
+    [goalMap],
+  );
+
   const { data: tasks, isLoading, error, refetch } = useQuery({
-    queryKey: ["tasks", online, userId],
+    queryKey: ["tasks", online, userId, ownerTz],
     enabled: online,
     queryFn: async () => {
       const supabase = createClient();
       await supabase.rpc("apply_recurrence", {
-        p_owner_timezone: "Asia/Karachi",
+        p_owner_timezone: ownerTz,
       });
       const rows = await loadTasks();
       const { data } = await supabase.from("tasks").select("*");
@@ -550,6 +643,7 @@ export function BoardView() {
       taskId,
       title: task.title,
       description: task.notes ?? "",
+      goalItemId: dbById.current.get(taskId)?.goal_item_id ?? null,
     });
   }
 
@@ -561,7 +655,7 @@ export function BoardView() {
 
   async function saveTaskEdit() {
     if (!editDraft) return;
-    const { taskId, title, description } = editDraft;
+    const { taskId, title, description, goalItemId } = editDraft;
     const trimmedTitle = title.trim();
     if (!trimmedTitle) return;
 
@@ -586,6 +680,7 @@ export function BoardView() {
     const result = await updateTaskDetails(supabase, prevDb, {
       title: trimmedTitle,
       notes,
+      goalItemId,
     });
 
     setEditSaving(false);
@@ -806,11 +901,44 @@ export function BoardView() {
     );
   }
 
+  function goalIdForTask(taskId: string): string | null {
+    const db = dbById.current.get(taskId);
+    const item = db?.goal_item_id
+      ? goalMap?.itemById.get(db.goal_item_id)
+      : undefined;
+    return item?.goal_id ?? null;
+  }
+
+  function matchesGoalFilter(taskId: string): boolean {
+    if (goalFilter === "all") return true;
+    const goalId = goalIdForTask(taskId);
+    if (goalFilter === "none") return goalId == null;
+    return goalId === goalFilter;
+  }
+
+  const goalLabels = new Map<string, TaskGoalLabel>();
+  for (const task of displayTasks ?? []) {
+    const db = dbById.current.get(task.id);
+    const item = db?.goal_item_id
+      ? goalMap?.itemById.get(db.goal_item_id)
+      : undefined;
+    const goal = item ? goalMap?.goalById.get(item.goal_id) : undefined;
+    if (item && goal) {
+      goalLabels.set(task.id, {
+        goalId: goal.id,
+        goalTitle: goal.title,
+        itemTitle: item.title,
+      });
+    }
+  }
+
   const byColumn = Object.fromEntries(
     BOARD_COLUMNS.map((c) => [
       c.id,
       sortByPosition(
-        (displayTasks ?? []).filter((t) => t.status === c.id),
+        (displayTasks ?? []).filter(
+          (t) => t.status === c.id && matchesGoalFilter(t.id),
+        ),
       ),
     ]),
   ) as Record<TaskStatus, ReturnType<typeof mapTaskRow>[]>;
@@ -820,11 +948,61 @@ export function BoardView() {
   return (
     <section aria-labelledby="board-heading">
       <PageHeader title="Board" />
+      <div className="mt-4 flex gap-2" role="tablist" aria-label="Board views">
+        <Button
+          type="button"
+          size="sm"
+          variant={boardTab === "board" ? "default" : "outline"}
+          role="tab"
+          aria-selected={boardTab === "board"}
+          onClick={() => setBoardTab("board")}
+        >
+          Live board
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={boardTab === "day" ? "default" : "outline"}
+          role="tab"
+          aria-selected={boardTab === "day"}
+          onClick={() => setBoardTab("day")}
+        >
+          Day record
+        </Button>
+      </div>
       {statusMsg ? (
         <p className="mt-2 text-sm text-muted-foreground" role="status">
           {statusMsg}
         </p>
       ) : null}
+      {boardTab === "board" && goalOptions.length > 0 ? (
+        <label className="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          Goal
+          <select
+            aria-label="Filter tasks by goal"
+            className="db-input h-9 w-auto py-1 text-sm text-foreground"
+            value={goalFilter}
+            onChange={(event) => setGoalFilter(event.target.value)}
+          >
+            <option value="all">All tasks</option>
+            <option value="none">No goal</option>
+            {goalOptions.map((goal) => (
+              <option key={goal.id} value={goal.id}>
+                {goal.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {boardTab === "day" ? (
+        <BoardDayPanel
+          tasks={displayTasks ?? []}
+          timezone={ownerTz}
+          defaultDate={todayLocal}
+        />
+      ) : null}
+      {boardTab === "board" ? (
+      <>
       <DndContext
         sensors={sensors}
         collisionDetection={closestCorners}
@@ -841,6 +1019,7 @@ export function BoardView() {
               col={col}
               items={byColumn[col.id] ?? []}
               pendingIds={pendingIds}
+              goalLabels={goalLabels}
               onMove={handleMove}
               onEdit={openTaskEdit}
               editingTaskId={editDraft?.taskId ?? null}
@@ -866,10 +1045,14 @@ export function BoardView() {
           ) : null}
         </DragOverlay>
       </DndContext>
+      </>
+      ) : null}
       <TaskEditDialog
         open={editDraft != null}
         title={editDraft?.title ?? ""}
         description={editDraft?.description ?? ""}
+        goals={goalOptions}
+        goalItemId={editDraft?.goalItemId ?? null}
         saving={editSaving}
         error={editError}
         onTitleChange={(value) =>
@@ -877,6 +1060,9 @@ export function BoardView() {
         }
         onDescriptionChange={(value) =>
           setEditDraft((d) => (d ? { ...d, description: value } : d))
+        }
+        onGoalItemChange={(value) =>
+          setEditDraft((d) => (d ? { ...d, goalItemId: value } : d))
         }
         onClose={closeTaskEdit}
         onSave={() => void saveTaskEdit()}

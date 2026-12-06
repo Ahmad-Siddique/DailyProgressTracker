@@ -1,17 +1,64 @@
 {
+  "id": "/",
   "name": "Dayboard",
   "short_name": "Dayboard",
-  "description": "Private daily tracker",
+  "description": "Private daily tracker for tasks, goals, money, and savings.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "/today",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#faf9f7",
   "theme_color": "#a86b2a",
+  "categories": ["productivity", "lifestyle"],
   "icons": [
     {
-      "src": "/icon.svg",
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
       "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Today",
+      "short_name": "Today",
+      "url": "/today"
+    },
+    {
+      "name": "Board",
+      "short_name": "Board",
+      "url": "/board"
+    },
+    {
+      "name": "Goals",
+      "short_name": "Goals",
+      "url": "/goals"
     }
   ]
 }

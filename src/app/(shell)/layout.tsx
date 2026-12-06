@@ -1,6 +1,7 @@
 import { AiShell } from "@/components/ai/ai-shell";
 import { OfflineProvider } from "@/components/pwa/offline-provider";
 import { RegisterServiceWorker } from "@/components/pwa/register-sw";
+import { SessionCacheGuard } from "@/components/pwa/session-cache-guard";
 import { ReminderInbox } from "@/features/reminders/inbox";
 import { DesktopSidebar, MobileTabBar } from "@/components/shell/nav";
 import { QuickAdd } from "@/components/quick-add/quick-add";
@@ -36,6 +37,7 @@ export default async function ShellLayout({
   <OfflineProvider>
       <ShellThemeSync theme={profileTheme} />
       <RegisterServiceWorker />
+      <SessionCacheGuard />
       <ReminderInbox enabled={remindersEnabled} />
       <div className="flex min-h-screen w-full flex-col md:flex-row">
         <DesktopSidebar />

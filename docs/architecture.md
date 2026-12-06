@@ -76,6 +76,7 @@ Selectors are pure functions. The UI, Review, and AI call them. AI copies their 
 | `selectGoalProgress` | `src/features/goals/selectors.ts` | Goals, Review, AI |
 | `selectStalledItems` | `src/features/goals/selectors.ts` | Goals, AI |
 | `selectGoalDetail` | `src/features/goals/selectors.ts` | Goal screen, AI |
+| `selectGoalsDashboard` | `src/features/goals/analytics.ts` | Goals |
 | `selectAccountBalance` | `src/features/money/selectors.ts` | Money |
 | `selectSpendByCurrency` | `src/features/money/selectors.ts` | Today |
 | `selectBudgetStatus` | `src/features/money/selectors.ts` | Money, Review, AI |
@@ -102,9 +103,11 @@ Checks: `start_time` requires `local_date`; `end_time` requires `start_time` and
 
 `recurrence_skips` — unique `(template_id, local_date)`.
 
-`goals` — `title` nonblank, `notes` nullable, `deadline_date` nullable, `archived_at` nullable, `position`.
+`goals` — `title` nonblank, `notes` nullable, `deadline_date` nullable, `archived_at` nullable, `position`, `goal_type` (`project` | `money` | `habit` | `learning` | `health` | `custom`) default `project`, `category_label`, `currency`, `target_minor`, `opening_minor`, `cadence` (`daily` | `weekly` | `monthly`), `start_date`, `target_value`, `unit`, `priority`, `custom_fields jsonb` array. Existing goals are project goals.
 
-`goal_items` — `goal_id`, `title` nonblank, `status` `not_started` | `in_progress` | `practicing` | `done`, `position`, `status_changed_at timestamptz`. No item notes and no item archive. Archive is goal-level. `status_changed_at` is the latest transition only.
+`goal_items` — `goal_id`, `title` nonblank, `status` `not_started` | `in_progress` | `practicing` | `done`, `position`, `status_changed_at timestamptz`. No item notes and no item archive. Archive is goal-level. `status_changed_at` is the latest transition only. Project, learning, and custom goals use these as their checklist.
+
+`goal_entries` — `goal_id`, `kind` `contribution` | `withdrawal` | `check_in`, `amount_minor bigint` for money entries, `quantity numeric` for measured check-ins, `occurred_on date`, `note` nullable. Owner-only RLS, cascades with the goal. Money goals track intent; they never insert ledger rows.
 
 `accounts` — `name`, `currency` `PKR` | `USD`, `opening_balance_minor bigint`, `archived_at` nullable. Current balance is not stored.
 
@@ -140,6 +143,7 @@ Reserved minor units = opening allocation + contributions − withdrawals − re
 - `ledger_entries (owner_id, occurred_on)` where `voided_at is null`
 - `budgets (owner_id, month)`
 - `savings_entries (fund_id, occurred_on)`
+- `goal_entries (goal_id, occurred_on desc)`
 - `fx_rates (owner_id, effective_on desc)`
 - `reminders (owner_id, fire_at)`
 

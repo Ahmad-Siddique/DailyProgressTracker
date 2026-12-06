@@ -1,4 +1,5 @@
-import type { TaskRow } from "@/features/board/selectors";
+/** Anything with an id and a lexicographic position can be reordered. */
+export type PositionedRow = { id: string; position: string };
 
 function appendSuffix(value: string): string {
   return `${value}z`;
@@ -67,7 +68,7 @@ export function positionBetween(
 }
 
 export function positionForColumnDrop(
-  columnTasks: TaskRow[],
+  columnTasks: PositionedRow[],
   activeId: string,
 ): string {
   const others = columnTasks.filter((t) => t.id !== activeId);
@@ -75,7 +76,7 @@ export function positionForColumnDrop(
 }
 
 export function positionForReorder(
-  columnTasks: TaskRow[],
+  columnTasks: PositionedRow[],
   activeId: string,
   overId: string,
 ): string | null {

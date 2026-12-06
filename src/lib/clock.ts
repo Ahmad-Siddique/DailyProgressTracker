@@ -25,14 +25,45 @@ function formatLocalParts(
   };
 }
 
-/** Monday-based week start in the owner's timezone. */
-function weekStartFromLocalDate(localDate: string): string {
+/** Monday-based week start in the owner's timezone (A-14). */
+export function weekStartFromLocalDate(localDate: string): string {
   const [y, m, d] = localDate.split("-").map(Number);
   const utc = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1));
   const day = utc.getUTCDay();
   const offset = day === 0 ? -6 : 1 - day;
   utc.setUTCDate(utc.getUTCDate() + offset);
   return `${utc.getUTCFullYear()}-${pad2(utc.getUTCMonth() + 1)}-${pad2(utc.getUTCDate())}`;
+}
+
+/** Shift a wall date by whole days without touching time zones. */
+export function shiftLocalDate(localDate: string, days: number): string {
+  const [y, m, d] = localDate.split("-").map(Number);
+  const utc = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + days));
+  return `${utc.getUTCFullYear()}-${pad2(utc.getUTCMonth() + 1)}-${pad2(utc.getUTCDate())}`;
+}
+
+/** Owner-local calendar date for an event instant, or null when unparseable. */
+export function localDateInTimezone(
+  instant: string | Date,
+  timezone: string,
+): string | null {
+  const date = instant instanceof Date ? instant : new Date(instant);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone || "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+/** Whole calendar days from `from` to `to` (negative when `to` is earlier). */
+export function daysBetweenLocalDates(from: string, to: string): number {
+  const [fy, fm, fd] = from.split("-").map(Number);
+  const [ty, tm, td] = to.split("-").map(Number);
+  const a = Date.UTC(fy ?? 1970, (fm ?? 1) - 1, fd ?? 1);
+  const b = Date.UTC(ty ?? 1970, (tm ?? 1) - 1, td ?? 1);
+  return Math.round((b - a) / 86_400_000);
 }
 
 /**

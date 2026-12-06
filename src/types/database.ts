@@ -112,6 +112,29 @@ export interface Database {
           allowed_owner_email?: string;
         };
       };
+      board_day_submissions: {
+        Row: {
+          id: string;
+          owner_id: string;
+          local_date: string;
+          situation: string | null;
+          snapshot: Json;
+          submitted_at: string;
+          version: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_id: string;
+          local_date: string;
+          situation?: string | null;
+          snapshot?: Json;
+          submitted_at?: string;
+          version?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["board_day_submissions"]["Insert"]>;
+      };
       goals: {
         Row: {
           id: string;
@@ -124,6 +147,23 @@ export interface Database {
           version: number;
           created_at: string;
           updated_at: string;
+          goal_type:
+            | "project"
+            | "money"
+            | "habit"
+            | "learning"
+            | "health"
+            | "custom";
+          category_label: string | null;
+          currency: "PKR" | "USD" | null;
+          target_minor: string | null;
+          opening_minor: string;
+          cadence: "daily" | "weekly" | "monthly" | null;
+          start_date: string | null;
+          target_value: number | null;
+          unit: string | null;
+          priority: "low" | "normal" | "high" | null;
+          custom_fields: Json;
         };
         Insert: {
           id?: string;
@@ -134,8 +174,52 @@ export interface Database {
           archived_at?: string | null;
           position: string;
           version?: number;
+          goal_type?:
+            | "project"
+            | "money"
+            | "habit"
+            | "learning"
+            | "health"
+            | "custom";
+          category_label?: string | null;
+          currency?: "PKR" | "USD" | null;
+          target_minor?: string | null;
+          opening_minor?: string;
+          cadence?: "daily" | "weekly" | "monthly" | null;
+          start_date?: string | null;
+          target_value?: number | null;
+          unit?: string | null;
+          priority?: "low" | "normal" | "high" | null;
+          custom_fields?: Json;
         };
         Update: Partial<Database["public"]["Tables"]["goals"]["Insert"]>;
+      };
+      goal_entries: {
+        Row: {
+          id: string;
+          owner_id: string;
+          goal_id: string;
+          kind: "contribution" | "withdrawal" | "check_in";
+          amount_minor: string | null;
+          quantity: number | null;
+          occurred_on: string;
+          note: string | null;
+          version: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_id: string;
+          goal_id: string;
+          kind: "contribution" | "withdrawal" | "check_in";
+          amount_minor?: string | null;
+          quantity?: number | null;
+          occurred_on: string;
+          note?: string | null;
+          version?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["goal_entries"]["Insert"]>;
       };
       goal_items: {
         Row: {
@@ -454,4 +538,5 @@ export interface Database {
 export type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 export type GoalRow = Database["public"]["Tables"]["goals"]["Row"];
 export type GoalItemRow = Database["public"]["Tables"]["goal_items"]["Row"];
+export type GoalEntryDbRow = Database["public"]["Tables"]["goal_entries"]["Row"];
 export type TaskRow = Database["public"]["Tables"]["tasks"]["Row"];

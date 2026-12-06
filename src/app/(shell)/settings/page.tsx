@@ -20,6 +20,8 @@ import {
   countPendingJobs,
   deleteOwnerDatabase,
 } from "@/lib/pwa/idb";
+import { registerPush, unregisterPush } from "@/lib/pwa/push";
+import { clearPrivatePwaCaches } from "@/lib/pwa/cache";
 import {
   TIMEZONE_CHANGE_WARNING,
   TIMEZONE_OPTIONS,
@@ -45,6 +47,9 @@ function pushStatusLabel(): string {
   }
   if (Notification.permission === "denied") {
     return "Push is unavailable. In-app reminders stay on.";
+  }
+  if (!process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) {
+    return "Push needs a VAPID key. In-app reminders stay on.";
   }
   if (Notification.permission === "granted") {
     return "Push permission granted.";
@@ -134,28 +139,41 @@ export default function SettingsPage() {
     if (!profile) return;
     setSaving(true);
     setStatus(null);
+
+    // Ask for permission inside the click gesture before any network await.
+    let permission: NotificationPermission | "unsupported" = "unsupported";
+    if (next && "Notification" in window) {
+      permission =
+        Notification.permission === "default"
+          ? await Notification.requestPermission()
+          : Notification.permission;
+    }
+
     const supabase = createClient();
     const result = await updateProfileWithVersion(supabase, profile, {
       reminders_enabled: next,
     });
-    setSaving(false);
     if (!result.ok) {
+      setSaving(false);
       setStatus(result.conflict ? "Reminders conflict — reload." : result.error);
       return;
     }
     await queryClient.invalidateQueries({ queryKey: ["profile"] });
-    if (next && "Notification" in window && Notification.permission === "default") {
-      const perm = await Notification.requestPermission();
-      setPushStatus(pushStatusLabel());
-      if (perm === "denied") {
-        setStatus("Push denied. In-app reminders stay on.");
-      } else {
-        setStatus("Reminders on.");
-      }
-    } else {
-      setStatus(next ? "Reminders on." : "Reminders off.");
-      setPushStatus(pushStatusLabel());
+
+    if (next) {
+      const push = await registerPush({ permission });
+      setSaving(false);
+      setPushStatus(push.ok ? "Push subscribed." : push.message);
+      setStatus(
+        push.ok ? "Reminders on. Push is active." : `Reminders on. ${push.message}`,
+      );
+      return;
     }
+
+    await unregisterPush();
+    setSaving(false);
+    setStatus("Reminders off.");
+    setPushStatus(pushStatusLabel());
   }
 
   async function setHideAmounts(next: boolean) {
@@ -182,11 +200,19 @@ export default function SettingsPage() {
   }
 
   async function confirmSignOut() {
+    await unregisterPush();
     const supabase = createClient();
     const { data } = await supabase.auth.getUser();
     const uid = data.user?.id;
     if (uid) {
       await deleteOwnerDatabase(uid);
+    }
+    // The service worker caches rendered pages per account. Drop them before
+    // the session ends so the next account cannot read them offline.
+    try {
+      await clearPrivatePwaCaches();
+    } catch {
+      // Cache Storage can be unavailable in private modes; sign-out still wins.
     }
     await supabase.auth.signOut();
     setSignOutOpen(false);
