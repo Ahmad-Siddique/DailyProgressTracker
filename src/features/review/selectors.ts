@@ -9,9 +9,15 @@ import {
 } from "../goals/selectors";
 import {
   selectBudgetStatus,
+  selectCategorySpending,
   selectFxRateForMonth,
+  selectMoneyInsights,
+  selectMonthProjection,
   selectMonthlyCashflow,
+  selectMonthlyHistory,
+  shiftMonthKey,
   type BudgetInput,
+  type CategoryRow,
   type FxRateRow,
   type LedgerEntryRow,
   type Currency,
@@ -109,6 +115,8 @@ export type MonthlyReviewParams = {
   timezone: string;
   finance: "omit" | "include";
   today: string;
+  monthCount?: number;
+  categories?: CategoryRow[];
   data: {
     tasks: TaskRow[];
     goals: ReviewGoalRow[];
@@ -152,9 +160,15 @@ export function selectMonthlyReview(params: MonthlyReviewParams) {
   let budgets: ReturnType<typeof selectBudgetStatus>[] | null = null;
   let cashflow: ReturnType<typeof selectMonthlyCashflow> | null = null;
   let savings: ReturnType<typeof selectSavingsPlan>[] | null = null;
+  let spending: ReturnType<typeof selectCategorySpending> | null = null;
+  let history: ReturnType<typeof selectMonthlyHistory>["months"] = [];
+  let projection: ReturnType<typeof selectMonthProjection> | null = null;
+  let insights: string[] = [];
 
   if (finance === "include") {
     const rate = selectFxRateForMonth(data.rates, month);
+    const categories = params.categories ?? [];
+    const count = Math.min(6, Math.max(1, Math.trunc(params.monthCount ?? 1)));
     budgets = data.budgets.map((b) => selectBudgetStatus(b, data.expenses, rate));
     cashflow = selectMonthlyCashflow(
       data.ledger,
@@ -165,6 +179,26 @@ export function selectMonthlyReview(params: MonthlyReviewParams) {
     savings = data.funds.map((fund) =>
       selectSavingsPlan(fund, data.savingsEntries, month),
     );
+    spending = selectCategorySpending(
+      data.expenses,
+      month,
+      categories,
+      rate,
+      data.reportingCurrency,
+    );
+    history =
+      count > 1
+        ? selectMonthlyHistory(
+            data.expenses,
+            shiftMonthKey(month, -1),
+            count - 1,
+            categories,
+            data.rates,
+            data.reportingCurrency,
+          ).months
+        : [];
+    projection = selectMonthProjection(spending, cashflow, month, today);
+    insights = selectMoneyInsights({ spending, budgets, history, projection });
   }
 
   return {
@@ -177,6 +211,10 @@ export function selectMonthlyReview(params: MonthlyReviewParams) {
     budgets,
     cashflow,
     savings,
+    spending,
+    history,
+    projection,
+    insights,
   };
 }
 

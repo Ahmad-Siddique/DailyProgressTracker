@@ -20,7 +20,7 @@
 
    Manual fallback: paste `supabase/cloud-all-migrations.sql` into the SQL Editor. That file is only for a **fresh** project; its `create table` statements fail on an existing database.
 
-   Existing project: run only the migration files that are missing. The typed-goals upgrade is `supabase/cloud-upgrade-goal-types.sql` (safe to re-run).
+   Existing project: run only the migration files that are missing. The typed-goals upgrade is `supabase/cloud-upgrade-goal-types.sql` and the default money categories upgrade is `supabase/cloud-upgrade-money-categories.sql` (both safe to re-run).
 
 5. In the SQL editor, set the allowlisted owner (if `seed.sql` was not run):
 

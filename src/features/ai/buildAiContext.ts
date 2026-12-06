@@ -8,6 +8,7 @@ import {
   formatBudgetStatus,
   formatCashflow,
   type BudgetInput,
+  type CategoryRow,
   type FxRateRow,
   type LedgerEntryRow,
 } from "@/features/money/selectors";
@@ -28,8 +29,11 @@ import type {
   BudgetCopy,
   CashflowCopy,
   GoalDetailCopy,
+  MonthHistoryCopy,
   MonthlyReviewCopy,
+  ProjectionCopy,
   SavingsCopy,
+  SpendingCopy,
   TaskSummaryCopy,
 } from "./types";
 
@@ -57,6 +61,7 @@ export type LoadedAiData = {
     localDate: string | null;
     goalItemId: string | null;
   }>;
+  categories: CategoryRow[];
   budgets: BudgetInput[];
   expenses: LedgerEntryRow[];
   ledger: LedgerEntryRow[];
@@ -113,6 +118,7 @@ export async function loadAiData(
     { data: tasksRaw },
     { data: goals },
     { data: items },
+    { data: categories },
     { data: budgets },
     { data: ledger },
     { data: rates },
@@ -122,6 +128,7 @@ export async function loadAiData(
     supabase.from("tasks").select("*"),
     supabase.from("goals").select("*"),
     supabase.from("goal_items").select("*"),
+    supabase.from("categories").select("*"),
     supabase.from("budgets").select("*, categories(name)"),
     supabase.from("ledger_entries").select("*"),
     supabase.from("fx_rates").select("*"),
@@ -192,6 +199,15 @@ export async function loadAiData(
           ? String((t as Record<string, unknown>).goal_item_id)
           : null,
       })),
+    categories: (categories ?? []).map((c) => {
+      const row = c as Record<string, unknown>;
+      return {
+        id: String(row.id),
+        name: String(row.name),
+        kind: row.kind as "expense" | "income",
+        archivedAt: row.archived_at ? String(row.archived_at) : null,
+      };
+    }),
     budgets: (budgets ?? []).map((b) => {
       const cat = (b as Record<string, unknown>).categories as {
         name: string;
@@ -387,6 +403,8 @@ export function assembleAiContext(
       timezone: data.timezone,
       finance,
       today: clock.localDate,
+      monthCount: scope.monthCount,
+      categories: data.categories,
       data: {
         tasks: data.tasks,
         goals: data.goals.map((g) => ({
@@ -417,6 +435,9 @@ export function assembleAiContext(
     let budgets: BudgetCopy[] | null = null;
     let cashflow: CashflowCopy | null = null;
     let savings: SavingsCopy[] | null = null;
+    let spending: SpendingCopy | null = null;
+    let history: MonthHistoryCopy[] = [];
+    let projection: ProjectionCopy | null = null;
 
     if (scope.finance && raw.budgets && raw.cashflow && raw.savings) {
       budgets = raw.budgets.map((b) => {
@@ -468,6 +489,58 @@ export function assembleAiContext(
         recordRefs.push({ kind: "fund", id: s.fundId });
         return copySavings(s);
       });
+      if (raw.spending) {
+        spending = {
+          currency: raw.spending.currency,
+          totalExpenseMinor: raw.spending.totalExpenseMinor.toString(),
+          totalExpenseDisplay: raw.spending.totalExpenseDisplay,
+          transactionCount: raw.spending.transactionCount,
+          partial: raw.spending.partial,
+          excludedCurrencies: raw.spending.excludedCurrencies,
+          byCategory: raw.spending.byCategory.map((c) => ({
+            categoryName: c.categoryName,
+            expenseMinor: c.expenseMinor.toString(),
+            expenseDisplay: c.expenseDisplay,
+            sharePercent: c.sharePercent,
+            transactionCount: c.transactionCount,
+            partial: c.partial,
+            excludedCurrencies: c.excludedCurrencies,
+          })),
+        };
+      }
+      history = raw.history.map((h) => ({
+        month: h.month,
+        currency: h.currency,
+        incomeMinor: h.incomeMinor.toString(),
+        incomeDisplay: h.incomeDisplay,
+        expenseMinor: h.expenseMinor.toString(),
+        expenseDisplay: h.expenseDisplay,
+        netMinor: h.netMinor.toString(),
+        netDisplay: h.netDisplay,
+        partial: h.partial,
+        excludedCurrencies: h.excludedCurrencies,
+        topCategories: h.topCategories.map((c) => ({
+          categoryName: c.categoryName,
+          expenseMinor: c.expenseMinor.toString(),
+          expenseDisplay: c.expenseDisplay,
+          sharePercent: c.sharePercent,
+        })),
+      }));
+      if (raw.projection) {
+        projection = {
+          current: raw.projection.current,
+          daysElapsed: raw.projection.daysElapsed,
+          daysInMonth: raw.projection.daysInMonth,
+          dailyAverageMinor:
+            raw.projection.dailyAverageMinor?.toString() ?? null,
+          dailyAverageDisplay: raw.projection.dailyAverageDisplay,
+          projectedExpenseMinor:
+            raw.projection.projectedExpenseMinor?.toString() ?? null,
+          projectedExpenseDisplay: raw.projection.projectedExpenseDisplay,
+          projectedNetMinor: raw.projection.projectedNetMinor?.toString() ?? null,
+          projectedNetDisplay: raw.projection.projectedNetDisplay,
+        };
+      }
     }
 
     review = {
@@ -485,6 +558,10 @@ export function assembleAiContext(
       budgets,
       cashflow,
       savings,
+      spending,
+      history,
+      projection,
+      insights: scope.finance ? raw.insights : [],
     };
 
     if (scope.taskSummary) {
@@ -566,8 +643,15 @@ function trimContext(doc: AiContextDocument): AiContextDocument {
       g.notes = g.notes.slice(0, Math.min(g.notes.length, 500));
     }
   }
+  if (next.review?.history.length) {
+    for (const row of next.review.history) row.topCategories = [];
+  }
   const compact = canonicalJson(next);
   if (compact.length <= MAX_CONTEXT_CHARS) return next;
+  if (next.review) {
+    next.review.history = [];
+    next.review.insights = [];
+  }
   if (next.goals) {
     for (const g of next.goals) g.notes = "";
   }

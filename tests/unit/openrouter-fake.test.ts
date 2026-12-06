@@ -16,6 +16,7 @@ const context = (): AiContextDocument => ({
     goalIds: [],
     goalMode: "none",
     month: null,
+    monthCount: 1,
     monthMode: "none",
     taskSummary: false,
   },
@@ -127,6 +128,105 @@ describe("fake OpenRouter", () => {
       .filter((c) => c.url.includes("completions"))
       .map((c) => (c.body as { model: string }).model);
     expect(models).toEqual(["free-a", "free-b"]);
+  });
+
+  it("accepts openrouter/free when pricing.request is absent", async () => {
+    process.env.OPENROUTER_FREE_MODELS = "openrouter/free";
+    const state: FakeOpenRouterState = {
+      models: [
+        {
+          id: "openrouter/free",
+          pricing: { prompt: "0", completion: "0" },
+        },
+      ],
+      responses: new Map([
+        [
+          "openrouter/free",
+          {
+            status: 200,
+            stream: [
+              'data: {"model":"baidu/free:free","choices":[{"delta":{"content":"ok"}}]}\n\n',
+              "data: [DONE]\n\n",
+            ],
+          },
+        ],
+      ]),
+      calls: [],
+      forwardedDelta: false,
+    };
+    const deps = createFakeOpenRouter(state);
+    let model = "";
+    const result = await streamOpenRouterChat(
+      {
+        context: context(),
+        userMessages: [{ role: "user", content: "hello" }],
+        onDelta: () => {},
+        onModel: (id) => {
+          model = id;
+        },
+      },
+      { ...deps, retryDelayMs: 0 },
+    );
+    expect(result.ok).toBe(true);
+    expect(model).toBe("baidu/free:free");
+    if (result.ok) expect(result.modelId).toBe("baidu/free:free");
+  });
+
+  it("falls back to another zero-priced model after a router 429", async () => {
+    process.env.OPENROUTER_FREE_MODELS = "openrouter/free";
+    const state: FakeOpenRouterState = {
+      models: [
+        {
+          id: "openrouter/free",
+          pricing: { prompt: "0", completion: "0" },
+        },
+        {
+          id: "baidu/free:free",
+          pricing: { prompt: "0", completion: "0" },
+          architecture: {
+            input_modalities: ["text"],
+            output_modalities: ["text"],
+          },
+          created: 2,
+        },
+        {
+          id: "paid/model",
+          pricing: { prompt: "0.1", completion: "0.2", request: "0" },
+          created: 3,
+        },
+      ],
+      responses: new Map([
+        ["openrouter/free", { status: 429, body: "busy" }],
+        [
+          "baidu/free:free",
+          {
+            status: 200,
+            stream: [
+              'data: {"choices":[{"delta":{"content":"saved"}}]}\n\n',
+              "data: [DONE]\n\n",
+            ],
+          },
+        ],
+      ]),
+      calls: [],
+      forwardedDelta: false,
+    };
+    const deps = createFakeOpenRouter(state);
+    const result = await streamOpenRouterChat(
+      {
+        context: context(),
+        userMessages: [{ role: "user", content: "hello" }],
+        onDelta: () => {},
+        onModel: () => {},
+      },
+      { ...deps, retryDelayMs: 0, sleepFn: async () => {} },
+    );
+    expect(result.ok).toBe(true);
+    const models = state.calls
+      .filter((c) => c.url.includes("completions"))
+      .map((c) => (c.body as { model: string }).model);
+    expect(models).toEqual(["openrouter/free", "baidu/free:free"]);
+    expect(models).not.toContain("paid/model");
   });
 
   it("returns free_model_unavailable when no allowlist id is free", async () => {

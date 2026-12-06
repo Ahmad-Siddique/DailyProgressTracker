@@ -80,6 +80,7 @@ export function AiPanel() {
             goalIds: scope.goalIds,
             monthMode: scope.monthMode,
             month: scope.month,
+            monthCount: scope.monthCount,
             taskSummary: scope.taskSummary,
             finance: scope.finance,
             messages: [],
@@ -104,6 +105,7 @@ export function AiPanel() {
               goalIds: nextClient.goalIds,
               monthMode: nextClient.monthMode,
               month: nextClient.month,
+              monthCount: nextClient.monthCount,
               taskSummary: nextClient.taskSummary,
               finance: nextClient.finance,
               messages: [],
@@ -135,6 +137,7 @@ export function AiPanel() {
       goalIds: ai.scope.goalIds,
       monthMode: ai.scope.monthMode,
       month: ai.scope.month,
+      monthCount: ai.scope.monthCount,
       taskSummary: ai.scope.taskSummary,
       finance: ai.scope.finance,
       messages: ai.messages,
@@ -204,9 +207,13 @@ export function AiPanel() {
       if (kind === "month") {
         next.monthMode = "none";
         next.month = null;
+        next.monthCount = 1;
       }
       if (kind === "tasks") next.taskSummary = false;
-      if (kind === "finance") next.finance = false;
+      if (kind === "finance") {
+        next.finance = false;
+        next.monthCount = 1;
+      }
       return next;
     });
   }
@@ -215,6 +222,7 @@ export function AiPanel() {
     applyScopeChange((s) => ({
       ...s,
       finance: true,
+      monthCount: s.monthCount ?? 1,
       monthMode: s.monthMode === "none" ? "current" : s.monthMode,
     }));
   }
@@ -393,7 +401,11 @@ export function AiPanel() {
         {chipScope.finance ? (
           <Chip
             warn
-            label={`Finance · aggregates · ${monthLabel(
+            label={`Finance · ${
+              chipScope.monthCount > 1
+                ? `${chipScope.monthCount} months · `
+                : ""
+            }${monthLabel(
               resolvedForClient(chipScope).month,
               chipScope.monthMode,
             )}`}
@@ -408,6 +420,28 @@ export function AiPanel() {
             Turn finance on
           </button>
         )}
+        {chipScope.finance ? (
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            Range
+            {[1, 3, 6].map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={chipScope.monthCount === n}
+                className={`rounded-full border px-2 py-0.5 ${
+                  chipScope.monthCount === n
+                    ? "border-primary/50 bg-accent text-accent-foreground"
+                    : "border-border/80 bg-muted/60"
+                }`}
+                onClick={() =>
+                  applyScopeChange((s) => ({ ...s, monthCount: n }))
+                }
+              >
+                {n} mo
+              </button>
+            ))}
+          </span>
+        ) : null}
       </div>
 
       {!online ? (
@@ -435,6 +469,7 @@ export function AiPanel() {
         <h3 className="mt-4 font-medium">Transcript</h3>
         {ai.messages.length === 0 ? (
           <StarterPrompts
+            finance={chipScope.finance}
             onPick={(seed, text) => {
               applyScopeChange((s) => ({ ...s, ...seed }));
               ai.setDraft(text);
@@ -602,6 +637,33 @@ function PreviewSections({ doc }: { doc: AiContextDocument }) {
         <MotionDiv>
           <p>Monthly review for {doc.review.month}</p>
           {!doc.scope.finance ? <p>No amounts included.</p> : null}
+          {doc.review.spending ? (
+            <div>
+              <p className="font-medium">
+                Spending {doc.review.spending.totalExpenseDisplay}
+                {doc.review.spending.partial ? " · Partial" : ""}
+              </p>
+              <ul className="list-inside list-disc">
+                {doc.review.spending.byCategory.slice(0, 6).map((c) => (
+                  <li key={c.categoryName}>
+                    {c.categoryName}: {c.expenseDisplay} ({c.sharePercent.toFixed(0)}%)
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {doc.review.history.length > 0 ? (
+            <div>
+              <p className="font-medium">Earlier months</p>
+              <ul className="list-inside list-disc">
+                {doc.review.history.map((h) => (
+                  <li key={h.month}>
+                    {h.month}: spent {h.expenseDisplay} · net {h.netDisplay}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {doc.review.savings?.map((s) => (
             <p key={s.fundId}>
               {s.name}: {s.shortfallDisplay} · {s.revisedMonthlyDisplay}
@@ -618,35 +680,55 @@ function MotionDiv({ children }: { children: React.ReactNode }) {
 }
 
 function StarterPrompts({
+  finance,
   onPick,
 }: {
+  finance: boolean;
   onPick: (
     seed: Partial<ResolvedScope>,
     text: string,
   ) => void;
 }) {
-  const prompts = [
-    {
-      label: "Which items should I tackle this week?",
-      seed: { taskSummary: true } as Partial<ResolvedScope>,
-      text: "Which items should I tackle this week?",
-    },
-    {
-      label: "Break this goal into milestones",
-      seed: {} as Partial<ResolvedScope>,
-      text: "Break this goal into milestones",
-    },
-    {
-      label: "What changed this month?",
-      seed: { monthMode: "current" as const, month: null },
-      text: "What changed this month?",
-    },
-    {
-      label: "Can I still fund my helmet by the deadline?",
-      seed: {},
-      text: "Can I still fund my helmet by the deadline?",
-    },
-  ];
+  const prompts = finance
+    ? [
+        {
+          label: "Where did most of my money go?",
+          seed: { finance: true, monthMode: "current" as const, month: null },
+          text: "Where did most of my money go this month?",
+        },
+        {
+          label: "How can I save more next month?",
+          seed: { finance: true, monthCount: 3 },
+          text: "Look at my last 3 months of spending. Where can I cut to save money next month? Give me three concrete changes and the amount each would save.",
+        },
+        {
+          label: "Compare the last 3 months",
+          seed: { finance: true, monthCount: 3 },
+          text: "Compare my last 3 months of spending and tell me what changed.",
+        },
+      ]
+    : [
+        {
+          label: "Which items should I tackle this week?",
+          seed: { taskSummary: true } as Partial<ResolvedScope>,
+          text: "Which items should I tackle this week?",
+        },
+        {
+          label: "Break this goal into milestones",
+          seed: {} as Partial<ResolvedScope>,
+          text: "Break this goal into milestones",
+        },
+        {
+          label: "What changed this month?",
+          seed: { monthMode: "current" as const, month: null },
+          text: "What changed this month?",
+        },
+        {
+          label: "Can I still fund my helmet by the deadline?",
+          seed: {},
+          text: "Can I still fund my helmet by the deadline?",
+        },
+      ];
   return (
     <ul className="mt-2 space-y-1">
       {prompts.map((p) => (

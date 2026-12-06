@@ -49,6 +49,7 @@ Chips render from the preview response's resolved scope, not from an optimistic 
 | `goalMode: selected` | Removable chip | `Goals · {count}` |
 | `monthMode: current` | Removable chip | `Month · {Mmm YYYY} · current` |
 | `monthMode: selected` | Removable chip | `Month · {Mmm YYYY}` |
+| `monthCount > 1` | Range buttons plus finance chip | `Finance · 3 months · {Mmm YYYY}` |
 | `taskSummary: true` | Removable chip | `Tasks · {window label}` |
 | `finance: true` | Warning chip | `Finance · aggregates · {Mmm YYYY}` |
 | `finance: false` | Status text, not a chip | `Finance off` |
@@ -76,7 +77,7 @@ When `OPENROUTER_REQUIRE_ZDR=true`, the banner adds: "This server asks OpenRoute
 
 Widening adds a goal, turns task summary on, sets a month that was none, or turns finance on. The next send may include prior signed turns. The new preview is visible first. Turning finance on with no month sets the month to current (A-19) and shows the month chip and the finance chip before Send enables.
 
-Narrowing is any of: finance from on to off, a goal id set that is not a superset of the previous one, a month change or a cleared month, task summary from on to off. If the transcript has any signed turn, Send blocks and a dialog opens.
+Narrowing is any of: finance from on to off, a smaller `monthCount`, a goal id set that is not a superset of the previous one, a month change or a cleared month, task summary from on to off. If the transcript has any signed turn, Send blocks and a dialog opens.
 
 Dialog title: "Scope is narrower."
 
@@ -112,7 +113,7 @@ The Suggestion block is visually separate from "From your records." Savings card
 
 AI owns no domain tables. Optional `chat_threads` and `chat_messages` are written only while `saved_chats_enabled` is true, and only when the owner presses Save thread.
 
-The forwarded transcript is the set of turns the server signed. A signature is HMAC-SHA256, keyed with server-only `AI_TURN_SECRET`, over `role + "\n" + content + "\n" + scopeCanonical`. `scopeCanonical` is the compact JSON of the resolved scope with keys sorted: `finance`, `goalIds`, `goalMode`, `month`, `monthMode`, `taskSummary`.
+The forwarded transcript is the set of turns the server signed. A signature is HMAC-SHA256, keyed with server-only `AI_TURN_SECRET`, over `role + "\n" + content + "\n" + scopeCanonical`. `scopeCanonical` is the compact JSON of the resolved scope with keys sorted: `finance`, `goalIds`, `goalMode`, `month`, `monthCount`, `monthMode`, `taskSummary`.
 
 The server does not store that transcript when saved threads are off. It verifies signatures on the way out and discards the body after the response. Unsigned prior turns are not forwarded.
 
@@ -132,6 +133,7 @@ The model receives no tools, no database credentials, and no function that write
   goalIds: string[]
   monthMode: "none" | "current" | "selected"
   month: string | null
+  monthCount: number
   taskSummary: boolean
   finance: boolean
   messages: Array<{
@@ -163,7 +165,7 @@ Chat limits, enforced before OpenRouter: 30 requests per owner per rolling hour,
 | Current month or selected month | `selectMonthlyReview({ month, finance: "omit" \| "include" })` | The review object. Progress, weekly counts, budgets, cashflow, and savings plans are the nested selector values. |
 | Task summary on, month selected | none beyond the review | `tasks` is `review.tasks`, the same `selectTaskSummary` object. |
 | Task summary on, no month | `selectTaskSummary` for the current Monday–Sunday week | That summary. |
-| Finance on | the review call with `finance: "include"` | `review.budgets`, `review.cashflow`, `review.savings`. Savings rows are `selectSavingsPlan` plus `formatSavingsPlan`. |
+| Finance on | the review call with `finance: "include"` | `review.budgets`, `review.cashflow`, `review.savings`, `review.spending`, `review.history`, `review.projection`, and `review.insights`. Category spending is `selectCategorySpending`; history is up to five earlier months from `selectMonthlyHistory`; the projection is `selectMonthProjection`. |
 | Finance off | the review call with `finance: "omit"` when a month is set | `budgets`, `cashflow`, and `savings` are null. No money selector runs for this request. |
 
 If a goal is both in `selectGoalDetail` and in `review.goals`, the `progress` objects must be deeply equal. If they are not, the route returns `context_inconsistent` and does not call OpenRouter.
@@ -183,6 +185,7 @@ Minor units are decimal strings. Display strings are the formatter outputs. Keys
     goalIds: string[]
     goalMode: "none" | "current" | "selected"
     month: string | null
+    monthCount: number
     monthMode: "none" | "current" | "selected"
     taskSummary: boolean
   }
@@ -445,11 +448,11 @@ Current goal plus current month plus task summary plus finance is the union: `go
 
 ## When a free model is unavailable
 
-`OPENROUTER_FREE_MODELS` is a comma-separated list of exact model ids. The spec does not name model ids. An id is qualified only when `GET https://openrouter.ai/api/v1/models` returns that exact id and `pricing.prompt`, `pricing.completion`, and `pricing.request` are all `"0"`. The server caches a successful list for six hours. If the list cannot be fetched and the cache is empty, chat returns `misconfigured` and does not call the completions endpoint.
+`OPENROUTER_FREE_MODELS` is a comma-separated list of exact model ids. An id is qualified only when `GET https://openrouter.ai/api/v1/models` returns that exact id and its live `pricing.prompt` and `pricing.completion` are `"0"`, with `pricing.request` absent or `"0"` (`openrouter/free` omits it). The server caches a successful list for six hours. If the list cannot be fetched and the cache is empty, chat returns `misconfigured` and does not call the completions endpoint.
 
-Attempt order is the allowlist order, skipping ids that are not qualified. A 402 during this process marks that id unqualified until the process restarts.
+Attempt order is the allowlist order, skipping ids that are not qualified. When the allowlist contains `openrouter/free`, the server may append up to three other live models whose id ends in `:free`, whose pricing is zero, whose modalities include text, and which are not tagged as reasoning, tool-call, omni, thinking, nano, or lightning variants. Extras are ordered newest first, skipping the router's own `recursive` family so a router stall does not repeat the same underlying model. It never sends a paid id. A 402 marks that id unqualified until the process restarts; a 429 cools that id down for two minutes. At most four attempts happen before any text is streamed.
 
-Before any assistant text is forwarded to the browser, a failed attempt may try the next qualified id. The privacy object stays as specified, including `zdr: true` when it is required. The server does not drop `data_collection: "deny"`, does not set `allow_fallbacks` to true, and does not send an id that failed the free-price check.
+Before any assistant text is forwarded to the browser, a failed attempt may try the next qualified id. The privacy object stays as specified, including `zdr: true` when it is required. The server does not drop `data_collection: "deny"` and does not set `allow_fallbacks` to true.
 
 An attempt is a failure before stream when the completions call returns 402, 404, 408, 502, or 503, or the HTTP status is 200 and the stream ends before any non-empty `delta.content` was forwarded. OpenRouter 429 tries the next qualified id under that same before-stream rule. If every remaining id returns 429, the client receives `provider_rate_limited`.
 
@@ -467,7 +470,7 @@ The client shows static copy. It does not show the upstream body, because that b
 | `rate_limited` | "Hourly AI limit reached." This is Dayboard's limiter. OpenRouter was not called. |
 | `busy` | "A reply is already streaming." |
 | `provider_rate_limited` | "The free model provider is busy. Dayboard did not try a paid model." |
-| `timeout` | "The model timed out." Headers timeout is 30 seconds. Idle timeout between chunks is 45 seconds. |
+| `timeout` | "The model timed out." Headers and first content time out after 30 seconds. Idle timeout between content chunks is 60 seconds. Output is capped at 1200 tokens. |
 | `disconnected` | "The reply stopped." Partial text remains. |
 | `unauthenticated` | "Sign in again." |
 | `scope_narrowed` | The narrow dialog. OpenRouter was not called. |

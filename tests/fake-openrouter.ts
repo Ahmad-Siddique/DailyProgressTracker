@@ -1,6 +1,11 @@
 import type { OpenRouterDeps } from "../src/features/ai/openrouter";
 
-type ModelRow = { id: string; pricing: { prompt: string; completion: string; request: string } };
+type ModelRow = {
+  id: string;
+  pricing: { prompt?: string; completion?: string; request?: string };
+  architecture?: { input_modalities?: string[]; output_modalities?: string[] };
+  created?: number;
+};
 
 export type FakeOpenRouterState = {
   models: ModelRow[];

@@ -116,6 +116,7 @@ export async function POST(req: Request) {
           onModel: (id) => {
             modelId = id;
           },
+          signal: req.signal,
         });
 
         if (!result.ok) {

@@ -99,6 +99,24 @@ export function parseAiBody(raw: unknown): ParseResult {
     }
   }
 
+  let monthCount = 1;
+  if (raw.monthCount !== undefined && raw.monthCount !== null) {
+    if (
+      typeof raw.monthCount !== "number" ||
+      !Number.isInteger(raw.monthCount) ||
+      raw.monthCount < 1 ||
+      raw.monthCount > 6
+    ) {
+      return {
+        ok: false,
+        code: "invalid_request",
+        message: "monthCount must be an integer from 1 to 6.",
+      };
+    }
+    monthCount = raw.monthCount;
+  }
+  if (mm === "none") monthCount = 1;
+
   let messages: AiTurn[] = [];
   if (raw.messages !== undefined) {
     if (!Array.isArray(raw.messages)) {
@@ -158,6 +176,7 @@ export function parseAiBody(raw: unknown): ParseResult {
       goalIds,
       monthMode: mm,
       month: month ?? null,
+      monthCount,
       taskSummary: raw.taskSummary,
       finance: raw.finance,
       messages,

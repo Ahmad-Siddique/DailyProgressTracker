@@ -8,6 +8,7 @@ export function scopeCanonical(scope: ResolvedScope): string {
     goalIds: [...scope.goalIds].sort(),
     goalMode: scope.goalMode,
     month: scope.month,
+    monthCount: scope.monthCount,
     monthMode: scope.monthMode,
     taskSummary: scope.taskSummary,
   });
@@ -39,11 +40,17 @@ export function resolveScope(body: AiClientBody, clock: OwnerClock): ResolvedSco
     month = null;
   }
 
+  const monthCount =
+    monthMode === "none"
+      ? 1
+      : Math.min(6, Math.max(1, Math.trunc(body.monthCount ?? 1)));
+
   return {
     finance: body.finance,
     goalIds: body.goalMode === "none" ? [] : [...body.goalIds],
     goalMode: body.goalMode,
     month,
+    monthCount,
     monthMode,
     taskSummary: body.taskSummary,
   };
@@ -54,6 +61,7 @@ export function scopeIsNarrower(
   next: ResolvedScope,
 ): boolean {
   if (prior.finance && !next.finance) return true;
+  if (next.monthCount < prior.monthCount) return true;
   if (prior.taskSummary && !next.taskSummary) return true;
   if (prior.month !== null && next.month !== prior.month) return true;
   if (prior.month !== null && next.month === null) return true;
@@ -79,6 +87,7 @@ export function priorTurnAllowed(
   current: ResolvedScope,
 ): boolean {
   if (turnScope.finance && !current.finance) return false;
+  if (turnScope.monthCount > current.monthCount) return false;
   if (turnScope.taskSummary && !current.taskSummary) return false;
   if (turnScope.month && turnScope.month !== current.month) return false;
   if (turnScope.month && !current.month) return false;
@@ -114,11 +123,19 @@ export function parseScopeCanonical(text: string): ResolvedScope | null {
     }
     if (!Array.isArray(o.goalIds) || typeof o.finance !== "boolean") return null;
     if (typeof o.taskSummary !== "boolean") return null;
+    const monthCount =
+      typeof o.monthCount === "number" &&
+      Number.isInteger(o.monthCount) &&
+      o.monthCount >= 1 &&
+      o.monthCount <= 6
+        ? o.monthCount
+        : 1;
     return {
       finance: o.finance,
       goalIds: o.goalIds.filter((id): id is string => typeof id === "string"),
       goalMode,
       month: typeof o.month === "string" ? o.month : null,
+      monthCount,
       monthMode,
       taskSummary: o.taskSummary,
     };

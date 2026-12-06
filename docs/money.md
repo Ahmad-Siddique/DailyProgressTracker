@@ -1,10 +1,12 @@
 # Money
 
-Status: review spec. Balances, budgets, cashflow, and FX lookup are defined here. Review and AI consume the selectors. They do not sum the ledger themselves. Savings contributions are not ledger rows; `docs/savings.md` owns them. Integer math and rate history live in `docs/architecture.md` (A-9, A-10). Opening balance is an account anchor, described with the architecture edge cases.
+Status: review spec. Balances, monthly analytics, budgets, cashflow, and FX lookup are defined here. Review and AI consume the selectors. They do not sum the ledger themselves. Savings contributions are not ledger rows; `docs/savings.md` owns them. Integer math and rate history live in `docs/architecture.md` (A-9, A-10). Opening balance is an account anchor, described with the architecture edge cases.
 
 ## Screens and states
 
-The Money screen has Accounts, Ledger, Budgets, and a link to savings funds on the same route. Savings presentation is in `docs/savings.md`.
+The Money screen is month-based. A month switcher accepts any past or future month, with previous, next, and This month controls. The dashboard shows spent, income, net, savings rate, daily average, and current-month projected month-end. It also shows spending by category, a daily spending chart, six-month history, deterministic insights, an expense/income entry form, editable budgets, a month-scoped transaction list, an fx rate card when USD data exists, Accounts, Categories, and a link to savings funds on the same route. Savings presentation is in `docs/savings.md`.
+
+Selecting a category row filters the transaction list to that category. Converted analytics show "Partial" and the excluded currencies when a needed fx rate is missing.
 
 ### Accounts
 
@@ -12,9 +14,9 @@ Each account shows name, currency, opening balance, and derived balance from `se
 
 ### Ledger
 
-Rows show date, kind, account, category when present, native amount, and Voided when voided. Filters: date range, category, kind, account. Empty filter result: "No entries match."
+The transaction list is scoped to the selected month, newest first, with kind and category filters and a show-more control. Rows show date, kind, account, category when present, native amount, and Voided when voided. Empty filter result: "No entries match."
 
-Quick expense is amount, category, and account (`docs/ux.md`). The full form also creates income. Transfer and void have their own forms. A voided row stays in the list.
+The entry form creates an expense or income: amount, category, account, date, and optional note. The date defaults to today for the current month and the first day for any other month. Expense/income, category, and account defaults are remembered after a successful save. Categories can be created inline and archived from the category manager. Transfer and void have their own forms. A voided row stays in the list.
 
 ### Transfer form
 
@@ -22,11 +24,11 @@ Fields: from account, to account, date, and amounts. Same currency shows one amo
 
 ### Budgets
 
-A month switcher shows each category budget in the budget currency: actual, remaining, and overage from `selectBudgetStatus`. Copy last month is an explicit button. There is no rollover banner and no automatic copy when a month opens. Empty month: "No budgets for this month" and Copy last month when the previous month has rows.
+The budget grid shows each expense category for the selected month in the reporting currency: budget, actual, remaining, and overage from `selectBudgetStatus`. Rows save individually. Copy last month is an explicit button. A three-month-average suggestion is offered per category. There is no rollover banner and no automatic copy when a month opens. Empty month: "No budgets for this month" and Copy last month when the previous month has rows.
 
 ### Rate
 
-Settings and Money both show the current rate: the latest `fx_rates` row. "Set rate" writes today's effective date. "Replace rate on date" is the warned historical edit (A-9). Reports show native totals always. A converted total with any missing rate shows "Partial" and the count of excluded amounts.
+Settings and Money both show the current rate: the latest `fx_rates` row. Money shows the card only when USD entries exist. "Set rate" writes today's effective date and is not backdated. "Replace rate on date" is the warned historical edit (A-9). Reports show native totals always. A converted total with any missing rate shows "Partial" and the count of excluded amounts.
 
 Loading, error, pending, and offline follow `docs/ux.md`. A money conflict names both versions and asks which draft to keep editing. It does not overwrite the server row.
 
@@ -55,7 +57,7 @@ Non-void expenses with `occurred_on` equal to `localDate`, summed by currency. I
 
 ### `selectBudgetStatus(budget, expenses, rate)`
 
-`expenses` are non-void expense rows for that category and month.
+`expenses` are all ledger rows; only non-void expenses in that category and month count.
 
 - Same-currency amounts add directly.
 - Other-currency amounts convert once with `convertMinor` and `rate` when the rate is present.
@@ -68,6 +70,26 @@ Non-void expenses with `occurred_on` equal to `localDate`, summed by currency. I
 The result is `{ categoryId, categoryName, currency, budgetMinor, actualMinor, remainingMinor, overageMinor, partial, excludedExpenseCount }`. No account id and no note.
 
 `formatBudgetStatus` adds `budgetDisplay`, `actualDisplay`, `remainingDisplay`, and `overageDisplay` from `formatMinor`. `formatCashflow` adds `incomeDisplay`, `expenseDisplay`, and `netDisplay` on each currency and `convertedDisplay` on the converted total. Neither formatter adds or converts amounts.
+
+### `selectCategorySpending(entries, month, categories, rate, reportingCurrency)`
+
+Converts non-void expenses in the month once into `reportingCurrency`. Returns `{ currency, totalExpenseMinor, totalExpenseDisplay, transactionCount, partial, excludedCurrencies, byCategory }`. Each category row has `categoryId`, `categoryName`, `expenseMinor`, `sharePercent`, `transactionCount`, `budgetMinor`, `partial`, and `excludedExpenseCount`, sorted by amount. A category part-converted with a missing rate keeps its converted amount, marks itself partial, and does not add the excluded amounts. Share is the integer percentage of the converted total, rounded half away from zero.
+
+### `selectDailyExpense(entries, month, rate, reportingCurrency)`
+
+Returns `{ currency, points }`, one point per calendar day with the converted expense total and display. The chart uses inline CSS bars; the accessible summary names the highest day and the total.
+
+### `selectMonthProjection(spending, cashflow, month, today)`
+
+Returns `{ current, daysElapsed, daysInMonth, dailyAverageMinor, projectedExpenseMinor, projectedNetMinor, ...Display }`. Only the current month projects. It uses `max(1, day of month)` elapsed days and scales by the days in the month: projected expense is the pace times the month length; projected net adds the expense already spent back to the current net and subtracts the projection. Past and future months return `current: false` and `null` projections.
+
+### `selectMonthlyHistory(entries, endMonth, count, categories, rates, reportingCurrency)`
+
+Returns `{ currency, months }` for `count` months ending at `endMonth`, newest first. Each row has `month`, income, expense, net, displays, `partial`, and the top three expense categories with amount and share. Each month uses its own `selectFxRateForMonth` lookup, so a rate change does not rewrite history.
+
+### `selectMoneyInsights({ spending, budgets, history, projection })`
+
+Returns short deterministic strings, in priority order: top category share when at least 20%, each over-budget and near-budget category, a projected overspend for the current month, and a category whose current spend is at least 20% above its three-month average. It is not an AI call and works when the AI is unavailable.
 
 ### `selectMonthlyCashflow(entries, month, reportingCurrency, rate)`
 
@@ -111,8 +133,8 @@ Offline money edits queue with the base version (`docs/pwa.md`). A version misma
 - `docs/architecture.md` for minor units, FX snapshot behavior, atomic RPCs, and export columns.
 - `docs/ux.md` for Quick Add expense and conflict presentation.
 - `docs/savings.md` calls `post_transfer` only indirectly: a purchase calls `purchase_savings_fund`, which inserts an expense. Savings contributions do not call money writes.
-- `docs/review.md` calls `selectBudgetStatus`, `selectMonthlyCashflow`, and `selectFxRateForMonth`.
-- `docs/ai.md` receives those results only inside `selectMonthlyReview` when finance is included. It never receives ledger rows.
+- `docs/review.md` calls `selectBudgetStatus`, `selectCategorySpending`, `selectDailyExpense`, `selectMonthProjection`, `selectMonthlyHistory`, `selectMonthlyCashflow`, `selectMoneyInsights`, and `selectFxRateForMonth`.
+- `docs/ai.md` receives those results only inside `selectMonthlyReview` when finance is included. It receives category names, amounts, shares, counts, history totals, projections, and insight strings, never ledger rows, notes, account ids, or category ids.
 
 ## Edge cases
 
@@ -128,6 +150,9 @@ Offline money edits queue with the base version (`docs/pwa.md`). A version misma
 - Replacing last month's rate changes last month's lookup. The warning is part of the write path.
 - Archived category: new expenses cannot pick it; historical actuals still include it.
 - Filters that exclude every row keep the ledger chrome and show the empty message.
+- A month with a USD expense and no rate keeps the converted total partial; it does not display a blended total as complete.
+- The current month projects from elapsed days only; a future month shows no projection and no history rows for months that have not started.
+- Budget suggestions use the three months before the selected month and skip categories without history; saving a suggestion is still an explicit write.
 
 ## Given / When / Then
 

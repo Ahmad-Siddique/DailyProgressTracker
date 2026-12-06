@@ -3,25 +3,30 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
+import { archiveAccount, createAccount } from "./api";
 import {
-  archiveAccount,
-  createAccount,
-  voidEntry,
-} from "./api";
-import {
-  formatBudgetStatus,
   formatMinor,
   selectAccountBalance,
-  selectBudgetStatus,
+  selectCategorySpending,
   selectFxRateForMonth,
+  selectMonthlyHistory,
+  shiftMonthKey,
   type LedgerEntryRow,
 } from "./selectors";
+import { MonthDashboard } from "./month-dashboard";
+import { EntryForm } from "./entry-form";
+import { FxRateCard } from "./fx-rate-card";
+import { BudgetGrid } from "./budget-grid";
+import { TransactionList } from "./transaction-list";
+import { CategoryManager } from "./category-manager";
+import type { MoneyData } from "./types";
 import {
   formatSavingsPlan,
   selectSavingsPlan,
   type SavingsFundRow,
 } from "@/features/savings/selectors";
 import { ownerClock } from "@/lib/clock";
+import { useAi } from "@/components/ai/ai-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -43,15 +48,31 @@ function mapLedger(row: Record<string, unknown>): LedgerEntryRow {
     occurredOn: String(row.occurred_on),
     voidedAt: row.voided_at ? String(row.voided_at) : null,
     transferLeg: (row.transfer_leg as LedgerEntryRow["transferLeg"]) ?? null,
+    note: row.note ? String(row.note) : null,
     version: Number(row.version ?? 1),
   };
 }
 
+function monthLong(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, 1)).toLocaleString(
+    "en-US",
+    { month: "long", year: "numeric", timeZone: "UTC" },
+  );
+}
+
 export function MoneyView() {
+  const ai = useAi();
   const queryClient = useQueryClient();
-  const [month, setMonth] = React.useState<string>("");
+  const [month, setMonth] = React.useState("");
+  const [range, setRange] = React.useState(1);
+  const [selectedCategoryId, setSelectedCategoryId] = React.useState<
+    string | null
+  >(null);
   const [newAccountName, setNewAccountName] = React.useState("");
-  const [newAccountCurrency, setNewAccountCurrency] = React.useState<"PKR" | "USD">("PKR");
+  const [newAccountCurrency, setNewAccountCurrency] = React.useState<
+    "PKR" | "USD"
+  >("PKR");
   const [moneyStatus, setMoneyStatus] = React.useState<string | null>(null);
 
   const moneyQuery = useQuery({
@@ -69,53 +90,107 @@ export function MoneyView() {
         { data: profile },
       ] = await Promise.all([
         supabase.from("accounts").select("*").is("archived_at", null),
-        supabase.from("categories").select("*").is("archived_at", null),
-        supabase.from("ledger_entries").select("*").order("occurred_on", { ascending: false }),
+        supabase.from("categories").select("*"),
+        supabase.from("ledger_entries").select("*").order("occurred_on", {
+          ascending: false,
+        }),
         supabase.from("budgets").select("*, categories(name)"),
         supabase.from("fx_rates").select("*"),
         supabase.from("savings_funds").select("*").is("archived_at", null),
         supabase.from("savings_entries").select("*"),
-        supabase.from("profiles").select("timezone").single(),
+        supabase
+          .from("profiles")
+          .select("timezone, reporting_currency")
+          .single(),
       ]);
 
-      const tz =
-        (profile as { timezone: string } | null)?.timezone ?? "Asia/Karachi";
-      const clock = ownerClock({ timezone: tz }, new Date());
-      const monthKey = clock.monthKey;
+      const profileRow = profile as
+        | { timezone: string; reporting_currency: "PKR" | "USD" }
+        | null;
+      const clock = ownerClock(
+        { timezone: profileRow?.timezone ?? "Asia/Karachi" },
+        new Date(),
+      );
+      const mappedCategories = (categories ?? []).map((row) => {
+        const c = row as Record<string, unknown>;
+        return {
+          id: String(c.id),
+          name: String(c.name),
+          kind: c.kind as "expense" | "income",
+          archivedAt: c.archived_at ? String(c.archived_at) : null,
+          version: Number(c.version ?? 1),
+        };
+      });
+      const categoryNames = new Map(
+        mappedCategories.map((c) => [c.id, c.name]),
+      );
 
       return {
-        accounts: (accounts ?? []) as Record<string, unknown>[],
-        categories: categories ?? [],
-        ledger: (ledger ?? []).map(mapLedger),
-        budgets: budgets ?? [],
-        rates: (rates ?? []).map((r) => ({
-          id: String((r as Record<string, unknown>).id),
-          effectiveOn: String((r as Record<string, unknown>).effective_on),
-          pkrMinorPerUsd: BigInt(String((r as Record<string, unknown>).pkr_minor_per_usd)),
-        })),
-        funds: (funds ?? []).map((f) => ({
-          id: String((f as Record<string, unknown>).id),
-          name: String((f as Record<string, unknown>).name),
-          kind: (f as Record<string, unknown>).kind as SavingsFundRow["kind"],
-          currency: (f as Record<string, unknown>).currency as SavingsFundRow["currency"],
-          targetMinor: BigInt(String((f as Record<string, unknown>).target_minor)),
-          startMonth: String((f as Record<string, unknown>).start_month),
-          deadlineMonth: String((f as Record<string, unknown>).deadline_month),
-          openingAllocationMinor: BigInt(
-            String((f as Record<string, unknown>).opening_allocation_minor),
-          ),
-          purchasedAt: (f as Record<string, unknown>).purchased_at
-            ? String((f as Record<string, unknown>).purchased_at)
-            : null,
-        })),
-        savingsEntries: (savingsEntries ?? []).map((e) => ({
-          fundId: String((e as Record<string, unknown>).fund_id),
-          kind: (e as Record<string, unknown>).kind as "contribution" | "withdrawal" | "release",
-          amountMinor: BigInt(String((e as Record<string, unknown>).amount_minor)),
-          occurredOn: String((e as Record<string, unknown>).occurred_on),
-        })),
-        monthKey,
-      };
+        accounts: (accounts ?? []).map((row) => {
+          const a = row as Record<string, unknown>;
+          return {
+            id: String(a.id),
+            name: String(a.name),
+            currency: a.currency as "PKR" | "USD",
+            openingBalanceMinor: BigInt(String(a.opening_balance_minor)),
+            version: Number(a.version ?? 1),
+          };
+        }),
+        categories: mappedCategories,
+        ledger: (ledger ?? []).map((row) =>
+          mapLedger(row as Record<string, unknown>),
+        ),
+        budgets: (budgets ?? []).map((row) => {
+          const b = row as Record<string, unknown>;
+          const joined = b.categories as { name: string } | null;
+          return {
+            id: String(b.id),
+            categoryId: String(b.category_id),
+            categoryName:
+              joined?.name ?? categoryNames.get(String(b.category_id)) ?? "",
+            month: String(b.month).slice(0, 7),
+            currency: b.currency as "PKR" | "USD",
+            amountMinor: BigInt(String(b.amount_minor)),
+            version: Number(b.version ?? 1),
+          };
+        }),
+        rates: (rates ?? []).map((row) => {
+          const r = row as Record<string, unknown>;
+          return {
+            id: String(r.id),
+            effectiveOn: String(r.effective_on),
+            pkrMinorPerUsd: BigInt(String(r.pkr_minor_per_usd)),
+          };
+        }),
+        funds: (funds ?? []).map((f) => {
+          const row = f as Record<string, unknown>;
+          return {
+            id: String(row.id),
+            name: String(row.name),
+            kind: row.kind as SavingsFundRow["kind"],
+            currency: row.currency as SavingsFundRow["currency"],
+            targetMinor: BigInt(String(row.target_minor)),
+            startMonth: String(row.start_month),
+            deadlineMonth: String(row.deadline_month),
+            openingAllocationMinor: BigInt(
+              String(row.opening_allocation_minor),
+            ),
+            purchasedAt: row.purchased_at ? String(row.purchased_at) : null,
+          };
+        }),
+        savingsEntries: (savingsEntries ?? []).map((entry) => {
+          const row = entry as Record<string, unknown>;
+          return {
+            fundId: String(row.fund_id),
+            kind: row.kind as "contribution" | "withdrawal" | "release",
+            amountMinor: BigInt(String(row.amount_minor)),
+            occurredOn: String(row.occurred_on),
+          };
+        }),
+        monthKey: clock.monthKey,
+        today: clock.localDate,
+        reportingCurrency: profileRow?.reporting_currency ?? "PKR",
+      } satisfies MoneyData;
     },
   });
 
@@ -124,6 +199,10 @@ export function MoneyView() {
       setMonth(moneyQuery.data.monthKey);
     }
   }, [moneyQuery.data?.monthKey, month]);
+
+  const invalidate = React.useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["money"] });
+  }, [queryClient]);
 
   if (moneyQuery.isLoading) {
     return (
@@ -152,34 +231,158 @@ export function MoneyView() {
     );
   }
 
-  const { accounts, ledger, budgets, rates, funds, savingsEntries } =
-    moneyQuery.data;
-  const rate = selectFxRateForMonth(rates, month || moneyQuery.data.monthKey);
+  const data = moneyQuery.data;
+  const activeMonth = month || data.monthKey;
+  const rate = selectFxRateForMonth(data.rates, activeMonth);
+  const monthSpending = selectCategorySpending(
+    data.ledger,
+    activeMonth,
+    data.categories,
+    rate,
+    data.reportingCurrency,
+  );
+  const budgetHistory = selectMonthlyHistory(
+    data.ledger,
+    shiftMonthKey(activeMonth, -1),
+    3,
+    data.categories,
+    data.rates,
+    data.reportingCurrency,
+  ).months;
+
+  function askAi(question: string, months: number) {
+    setRange(months);
+    ai.openWithSeed({
+      finance: true,
+      monthMode: "selected",
+      month: activeMonth,
+      monthCount: months,
+    });
+    ai.setDraft(question);
+  }
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Money" />
+      <PageHeader
+        title="Money"
+        description={`${monthLong(activeMonth)} · ${data.reportingCurrency}`}
+        action={
+          <Button
+            type="button"
+            variant="premium"
+            size="sm"
+            onClick={() =>
+              askAi(
+                "Where did most of my money go this month, and what should I change next month?",
+                range,
+              )
+            }
+          >
+            Ask AI
+          </Button>
+        }
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label="Previous month"
+          onClick={() => {
+            setMonth(shiftMonthKey(activeMonth, -1));
+            setSelectedCategoryId(null);
+          }}
+        >
+          ←
+        </Button>
+        <Input
+          type="month"
+          aria-label="Month"
+          className="w-auto"
+          value={activeMonth}
+          onChange={(e) => {
+            if (e.target.value) {
+              setMonth(e.target.value);
+              setSelectedCategoryId(null);
+            }
+          }}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label="Next month"
+          onClick={() => {
+            setMonth(shiftMonthKey(activeMonth, 1));
+            setSelectedCategoryId(null);
+          }}
+        >
+          →
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setMonth(data.monthKey);
+            setSelectedCategoryId(null);
+          }}
+        >
+          This month
+        </Button>
+        {activeMonth !== data.monthKey ? (
+          <span className="text-xs text-muted-foreground">
+            Browsing {monthLong(activeMonth)}
+          </span>
+        ) : null}
+      </div>
+
+      <MonthDashboard
+        data={data}
+        month={activeMonth}
+        range={range}
+        onRangeChange={setRange}
+        onAskAi={askAi}
+        selectedCategoryId={selectedCategoryId}
+        onSelectCategory={setSelectedCategoryId}
+      />
+
+      <EntryForm data={data} month={activeMonth} onSaved={invalidate} />
+      <FxRateCard data={data} />
+      <BudgetGrid
+        data={data}
+        month={activeMonth}
+        spending={monthSpending}
+        history={budgetHistory}
+      />
+      <TransactionList
+        data={data}
+        month={activeMonth}
+        selectedCategoryId={selectedCategoryId}
+        onSelectCategory={setSelectedCategoryId}
+      />
+      <CategoryManager categories={data.categories} />
 
       <PageSection title="Accounts">
-        {accounts.length === 0 ? (
+        {data.accounts.length === 0 ? (
           <EmptyState message="No accounts" />
         ) : (
           <ul className="space-y-2">
-            {accounts.map((a) => {
-              const bal = selectAccountBalance(
+            {data.accounts.map((account) => {
+              const balance = selectAccountBalance(
                 {
-                  id: String(a.id),
-                  openingBalanceMinor: BigInt(String(a.opening_balance_minor)),
+                  id: account.id,
+                  openingBalanceMinor: account.openingBalanceMinor,
                 },
-                ledger,
+                data.ledger,
               );
-              const version = Number(a.version ?? 1);
               return (
-                <li key={String(a.id)}>
+                <li key={account.id}>
                   <SurfaceCard className="flex flex-wrap items-center justify-between gap-2 text-sm">
                     <span>
-                      {String(a.name)} · {String(a.currency)} ·{" "}
-                      {formatMinor(bal, a.currency as "PKR" | "USD")}
+                      {account.name} · {account.currency} ·{" "}
+                      {formatMinor(balance, account.currency)}
                     </span>
                     <Button
                       type="button"
@@ -188,20 +391,19 @@ export function MoneyView() {
                       onClick={async () => {
                         if (
                           !window.confirm(
-                            `Archive account "${String(a.name)}"? It will leave pickers.`,
+                            `Archive account "${account.name}"? It will leave pickers.`,
                           )
                         ) {
                           return;
                         }
                         setMoneyStatus(null);
-                        const supabase = createClient();
                         const result = await archiveAccount(
-                          supabase,
-                          String(a.id),
-                          version,
+                          createClient(),
+                          account.id,
+                          account.version,
                         );
                         if (result.ok) {
-                          await queryClient.invalidateQueries({ queryKey: ["money"] });
+                          invalidate();
                         } else {
                           setMoneyStatus(result.error);
                         }
@@ -220,14 +422,13 @@ export function MoneyView() {
           onSubmit={async (e) => {
             e.preventDefault();
             setMoneyStatus(null);
-            const supabase = createClient();
-            const result = await createAccount(supabase, {
+            const result = await createAccount(createClient(), {
               name: newAccountName,
               currency: newAccountCurrency,
             });
             if (result.ok) {
               setNewAccountName("");
-              await queryClient.invalidateQueries({ queryKey: ["money"] });
+              invalidate();
             } else {
               setMoneyStatus(result.error);
             }
@@ -260,152 +461,30 @@ export function MoneyView() {
         </form>
       </PageSection>
 
-      <PageSection title="Ledger">
-        {ledger.length === 0 ? (
-          <EmptyState message="No entries match." />
-        ) : (
-          <SurfaceCard className="text-sm">
-          <ul className="space-y-1">
-            {ledger.slice(0, 40).map((e) => (
-              <li
-                key={e.id}
-                className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 py-1.5 last:border-0"
-              >
-                <span>
-                  {e.occurredOn} {e.kind}
-                  {e.voidedAt ? " · Voided" : ""}
-                </span>
-                <span className="flex items-center gap-2">
-                  {formatMinor(e.amountMinor, e.currency)}
-                  {!e.voidedAt && e.kind !== "transfer" ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={async () => {
-                        if (!window.confirm("Void this ledger entry?")) return;
-                        setMoneyStatus(null);
-                        const supabase = createClient();
-                        const result = await voidEntry(
-                          supabase,
-                          e.id,
-                          e.version ?? 1,
-                        );
-                        if (result.ok) {
-                          await queryClient.invalidateQueries({ queryKey: ["money"] });
-                        } else {
-                          setMoneyStatus(result.error);
-                        }
-                      }}
-                    >
-                      Void
-                    </Button>
-                  ) : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-          </SurfaceCard>
-        )}
-      </PageSection>
-
-      <PageSection title="Budgets">
-        <label className="flex flex-wrap items-center gap-2 text-sm">
-          Month{" "}
-          <Input
-            type="month"
-            className="w-auto"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-          />
-        </label>
-        {budgets.length === 0 ? (
-          <EmptyState className="mt-2" message="No budgets for this month" />
-        ) : (
-          <SurfaceCard className="mt-2 overflow-x-auto p-0">
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                <th className="text-left">Category</th>
-                <th>Remaining</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(budgets as Record<string, unknown>[])
-                .filter((b) => String(b.month).startsWith(month))
-                .map((b) => {
-                  const cat = b.categories as { name: string } | null;
-                  const status = formatBudgetStatus(
-                    selectBudgetStatus(
-                      {
-                        id: String(b.id),
-                        categoryId: String(b.category_id),
-                        categoryName: cat?.name ?? "",
-                        month,
-                        currency: b.currency as "PKR" | "USD",
-                        amountMinor: BigInt(String(b.amount_minor)),
-                      },
-                      ledger,
-                      rate,
-                    ),
-                  );
-                  return (
-                    <tr key={String(b.id)}>
-                      <td>
-                        {status.categoryName}
-                        {status.partial ? " · Partial" : ""}
-                      </td>
-                      <td className="text-right">{status.remainingDisplay}</td>
-                    </tr>
-                  );
-                })}
-            </tbody>
-          </table>
-          </SurfaceCard>
-        )}
-        <Button
-          type="button"
-          className="mt-2"
-          variant="outline"
-          onClick={async () => {
-            const supabase = createClient();
-            const [y, m] = month.split("-").map(Number);
-            const d = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 2, 1));
-            const fromMonth = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-01`;
-            const toMonth = `${month}-01`;
-            await supabase.rpc("copy_budgets", {
-              p_from_month: fromMonth,
-              p_to_month: toMonth,
-            });
-            await queryClient.invalidateQueries({ queryKey: ["money"] });
-          }}
-        >
-          Copy last month
-        </Button>
-      </PageSection>
-
       <PageSection title="Savings funds">
-        {funds.length === 0 ? (
+        {data.funds.length === 0 ? (
           <EmptyState message="No savings funds" />
         ) : (
           <ul className="space-y-3">
-            {funds.map((f) => {
+            {data.funds.map((fund) => {
               const plan = formatSavingsPlan(
-                selectSavingsPlan(f, savingsEntries, month || moneyQuery.data.monthKey),
+                selectSavingsPlan(fund, data.savingsEntries, activeMonth),
               );
               return (
-                <li key={f.id} data-testid="savings-fund">
+                <li key={fund.id} data-testid="savings-fund">
                   <SurfaceCard>
-                  <p className="font-medium">{f.name}</p>
-                  <p className="text-sm text-muted-foreground">
-                    Saved {plan.savedDisplay} · {plan.shortfallDisplay}
-                  </p>
-                  {plan.revisedMonthlyDisplay ? (
-                    <p className="text-sm">Revised {plan.revisedMonthlyDisplay}</p>
-                  ) : null}
-                  {plan.overdueDisplay ? (
-                    <p className="text-sm">Overdue {plan.overdueDisplay}</p>
-                  ) : null}
+                    <p className="font-medium">{fund.name}</p>
+                    <p className="text-sm text-muted-foreground">
+                      Saved {plan.savedDisplay} · {plan.shortfallDisplay}
+                    </p>
+                    {plan.revisedMonthlyDisplay ? (
+                      <p className="text-sm">
+                        Revised {plan.revisedMonthlyDisplay}
+                      </p>
+                    ) : null}
+                    {plan.overdueDisplay ? (
+                      <p className="text-sm">Overdue {plan.overdueDisplay}</p>
+                    ) : null}
                   </SurfaceCard>
                 </li>
               );
@@ -413,11 +492,15 @@ export function MoneyView() {
           </ul>
         )}
       </PageSection>
+
       {moneyStatus ? (
         <p className="text-sm text-destructive" role="alert">
           {moneyStatus}
         </p>
       ) : null}
+      <p className="sr-only" data-testid="money-rate">
+        {"missing" in rate ? "missing" : rate.effectiveOn}
+      </p>
     </div>
   );
 }

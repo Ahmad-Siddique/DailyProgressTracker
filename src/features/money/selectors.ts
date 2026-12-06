@@ -1,4 +1,8 @@
-import { convertMinor, type Currency } from "./minor";
+import {
+  convertMinor,
+  roundHalfAwayFromZero,
+  type Currency,
+} from "./minor";
 
 export type { Currency } from "./minor";
 
@@ -12,6 +16,7 @@ export type LedgerEntryRow = {
   occurredOn: string;
   voidedAt: string | null;
   transferLeg: "out" | "in" | null;
+  note?: string | null;
   version?: number;
 };
 
@@ -279,4 +284,494 @@ export function formatCashflow(flow: MonthlyCashflow) {
           : null,
     },
   };
+}
+
+export type CategoryRow = {
+  id: string;
+  name: string;
+  kind: "expense" | "income";
+  archivedAt: string | null;
+  version?: number;
+};
+
+export type CategorySpend = {
+  categoryId: string;
+  categoryName: string;
+  expenseMinor: bigint;
+  expenseDisplay: string;
+  sharePercent: number;
+  transactionCount: number;
+  partial: boolean;
+  excludedCurrencies: Currency[];
+};
+
+export type SpendingSummary = {
+  currency: Currency;
+  totalExpenseMinor: bigint;
+  totalExpenseDisplay: string;
+  transactionCount: number;
+  partial: boolean;
+  excludedCurrencies: Currency[];
+  byCategory: CategorySpend[];
+};
+
+export type DailyExpensePoint = {
+  date: string;
+  day: number;
+  expenseMinor: bigint;
+  expenseDisplay: string;
+};
+
+export type DailyExpense = {
+  currency: Currency;
+  points: DailyExpensePoint[];
+  totalExpenseMinor: bigint;
+  totalExpenseDisplay: string;
+  partial: boolean;
+  excludedCurrencies: Currency[];
+};
+
+export type MonthProjection = {
+  current: boolean;
+  daysElapsed: number;
+  daysInMonth: number;
+  dailyAverageMinor: bigint | null;
+  dailyAverageDisplay: string | null;
+  projectedExpenseMinor: bigint | null;
+  projectedExpenseDisplay: string | null;
+  projectedNetMinor: bigint | null;
+  projectedNetDisplay: string | null;
+};
+
+export type MonthHistoryRow = {
+  month: string;
+  currency: Currency;
+  incomeMinor: bigint;
+  incomeDisplay: string;
+  expenseMinor: bigint;
+  expenseDisplay: string;
+  netMinor: bigint;
+  netDisplay: string;
+  partial: boolean;
+  excludedCurrencies: Currency[];
+  topCategories: Array<{
+    categoryId: string;
+    categoryName: string;
+    expenseMinor: bigint;
+    expenseDisplay: string;
+    sharePercent: number;
+  }>;
+};
+
+export function shiftMonthKey(monthKey: string, delta: number): string {
+  const [y, m] = monthKey.split("-").map(Number);
+  const d = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function monthDays(monthKey: string): number {
+  const [y, m] = monthKey.split("-").map(Number);
+  return new Date(Date.UTC(y ?? 1970, m ?? 1, 0)).getUTCDate();
+}
+
+function categoryName(id: string, categories: CategoryRow[]): string {
+  return categories.find((c) => c.id === id)?.name ?? "Uncategorized";
+}
+
+/** Expense totals in the reporting currency, grouped by category. */
+export function selectCategorySpending(
+  entries: LedgerEntryRow[],
+  month: string,
+  categories: CategoryRow[],
+  rate: { pkrMinorPerUsd: bigint } | { missing: true },
+  reportingCurrency: Currency,
+): SpendingSummary {
+  const from = monthFirstDay(month);
+  const to = monthLastDay(month);
+  const buckets = new Map<
+    string,
+    {
+      categoryId: string;
+      categoryName: string;
+      expenseMinor: bigint;
+      transactionCount: number;
+      excluded: Set<Currency>;
+    }
+  >();
+  const excludedCurrencies = new Set<Currency>();
+  let totalExpenseMinor = 0n;
+  let transactionCount = 0;
+  let partial = false;
+
+  for (const e of entries) {
+    if (e.voidedAt != null || e.kind !== "expense") continue;
+    if (e.occurredOn < from || e.occurredOn > to) continue;
+    const categoryId = e.categoryId ?? "uncategorized";
+    let bucket = buckets.get(categoryId);
+    if (!bucket) {
+      bucket = {
+        categoryId,
+        categoryName:
+          categoryId === "uncategorized"
+            ? "Uncategorized"
+            : categoryName(categoryId, categories),
+        expenseMinor: 0n,
+        transactionCount: 0,
+        excluded: new Set<Currency>(),
+      };
+      buckets.set(categoryId, bucket);
+    }
+
+    let amount = e.amountMinor;
+    if (e.currency !== reportingCurrency) {
+      if ("missing" in rate) {
+        partial = true;
+        excludedCurrencies.add(e.currency);
+        bucket.excluded.add(e.currency);
+        continue;
+      }
+      amount = convertMinor(
+        e.amountMinor,
+        e.currency,
+        reportingCurrency,
+        rate.pkrMinorPerUsd,
+      );
+    }
+
+    bucket.expenseMinor += amount;
+    bucket.transactionCount += 1;
+    totalExpenseMinor += amount;
+    transactionCount += 1;
+  }
+
+  const byCategory = [...buckets.values()]
+    .filter((b) => b.transactionCount > 0)
+    .map((b) => ({
+      categoryId: b.categoryId,
+      categoryName: b.categoryName,
+      expenseMinor: b.expenseMinor,
+      expenseDisplay: formatMinor(b.expenseMinor, reportingCurrency),
+      sharePercent:
+        totalExpenseMinor === 0n
+          ? 0
+          : Number((b.expenseMinor * 10000n) / totalExpenseMinor) / 100,
+      transactionCount: b.transactionCount,
+      partial: b.excluded.size > 0,
+      excludedCurrencies: [...b.excluded],
+    }))
+    .sort((a, b) => {
+      if (a.expenseMinor === b.expenseMinor) {
+        return a.categoryName.localeCompare(b.categoryName);
+      }
+      return a.expenseMinor > b.expenseMinor ? -1 : 1;
+    });
+
+  return {
+    currency: reportingCurrency,
+    totalExpenseMinor,
+    totalExpenseDisplay: formatMinor(totalExpenseMinor, reportingCurrency),
+    transactionCount,
+    partial,
+    excludedCurrencies: [...excludedCurrencies],
+    byCategory,
+  };
+}
+
+/** One point for every day of the month, in the reporting currency. */
+export function selectDailyExpense(
+  entries: LedgerEntryRow[],
+  month: string,
+  rate: { pkrMinorPerUsd: bigint } | { missing: true },
+  reportingCurrency: Currency,
+): DailyExpense {
+  const from = monthFirstDay(month);
+  const to = monthLastDay(month);
+  const days = monthDays(month);
+  const points: DailyExpensePoint[] = Array.from({ length: days }, (_, i) => {
+    const day = i + 1;
+    const date = `${month}-${String(day).padStart(2, "0")}`;
+    return {
+      date,
+      day,
+      expenseMinor: 0n,
+      expenseDisplay: formatMinor(0n, reportingCurrency),
+    };
+  });
+  const excludedCurrencies = new Set<Currency>();
+  let partial = false;
+
+  for (const e of entries) {
+    if (e.voidedAt != null || e.kind !== "expense") continue;
+    if (e.occurredOn < from || e.occurredOn > to) continue;
+    let amount = e.amountMinor;
+    if (e.currency !== reportingCurrency) {
+      if ("missing" in rate) {
+        partial = true;
+        excludedCurrencies.add(e.currency);
+        continue;
+      }
+      amount = convertMinor(
+        e.amountMinor,
+        e.currency,
+        reportingCurrency,
+        rate.pkrMinorPerUsd,
+      );
+    }
+    const day = Number(e.occurredOn.slice(8, 10));
+    const point = points[day - 1];
+    if (!point) continue;
+    point.expenseMinor += amount;
+    point.expenseDisplay = formatMinor(point.expenseMinor, reportingCurrency);
+  }
+
+  const totalExpenseMinor = points.reduce((sum, p) => sum + p.expenseMinor, 0n);
+  return {
+    currency: reportingCurrency,
+    points,
+    totalExpenseMinor,
+    totalExpenseDisplay: formatMinor(totalExpenseMinor, reportingCurrency),
+    partial,
+    excludedCurrencies: [...excludedCurrencies],
+  };
+}
+
+/** Month-end pace for the owner's current month only. */
+export function selectMonthProjection(
+  spending: SpendingSummary,
+  cashflow: MonthlyCashflow,
+  month: string,
+  today: string,
+): MonthProjection {
+  const daysInMonth = monthDays(month);
+  const current = month === today.slice(0, 7);
+  if (!current) {
+    return {
+      current: false,
+      daysElapsed: daysInMonth,
+      daysInMonth,
+      dailyAverageMinor: null,
+      dailyAverageDisplay: null,
+      projectedExpenseMinor: null,
+      projectedExpenseDisplay: null,
+      projectedNetMinor: null,
+      projectedNetDisplay: null,
+    };
+  }
+
+  const day = Number(today.slice(8, 10));
+  const daysElapsed = Math.min(Math.max(day, 1), daysInMonth);
+  const dailyAverageMinor = roundHalfAwayFromZero(
+    spending.totalExpenseMinor,
+    BigInt(daysElapsed),
+  );
+  const projectedExpenseMinor = dailyAverageMinor * BigInt(daysInMonth);
+  const projectedNetMinor =
+    cashflow.converted.netMinor == null
+      ? null
+      : cashflow.converted.netMinor +
+        spending.totalExpenseMinor -
+        projectedExpenseMinor;
+
+  return {
+    current: true,
+    daysElapsed,
+    daysInMonth,
+    dailyAverageMinor,
+    dailyAverageDisplay: formatMinor(dailyAverageMinor, spending.currency),
+    projectedExpenseMinor,
+    projectedExpenseDisplay: formatMinor(
+      projectedExpenseMinor,
+      spending.currency,
+    ),
+    projectedNetMinor,
+    projectedNetDisplay:
+      projectedNetMinor == null
+        ? null
+        : formatMinor(projectedNetMinor, spending.currency),
+  };
+}
+
+function convertedIncome(
+  entries: LedgerEntryRow[],
+  month: string,
+  rate: { pkrMinorPerUsd: bigint } | { missing: true },
+  reportingCurrency: Currency,
+): { incomeMinor: bigint; partial: boolean; excludedCurrencies: Currency[] } {
+  const from = monthFirstDay(month);
+  const to = monthLastDay(month);
+  const excluded = new Set<Currency>();
+  let incomeMinor = 0n;
+
+  for (const e of entries) {
+    if (e.voidedAt != null || e.kind !== "income") continue;
+    if (e.occurredOn < from || e.occurredOn > to) continue;
+    if (e.currency !== reportingCurrency) {
+      if ("missing" in rate) {
+        excluded.add(e.currency);
+        continue;
+      }
+      incomeMinor += convertMinor(
+        e.amountMinor,
+        e.currency,
+        reportingCurrency,
+        rate.pkrMinorPerUsd,
+      );
+    } else {
+      incomeMinor += e.amountMinor;
+    }
+  }
+
+  return {
+    incomeMinor,
+    partial: excluded.size > 0,
+    excludedCurrencies: [...excluded],
+  };
+}
+
+/** `count` months ending at `endMonth`, newest first. */
+export function selectMonthlyHistory(
+  entries: LedgerEntryRow[],
+  endMonth: string,
+  count: number,
+  categories: CategoryRow[],
+  rates: FxRateRow[],
+  reportingCurrency: Currency,
+  maxCategories = 6,
+): { months: MonthHistoryRow[] } {
+  const months: MonthHistoryRow[] = [];
+  const total = Math.max(0, Math.min(12, Math.trunc(count)));
+
+  for (let i = 0; i < total; i++) {
+    const month = shiftMonthKey(endMonth, -i);
+    const rate = selectFxRateForMonth(rates, month);
+    const income = convertedIncome(entries, month, rate, reportingCurrency);
+    const spending = selectCategorySpending(
+      entries,
+      month,
+      categories,
+      rate,
+      reportingCurrency,
+    );
+    const netMinor = income.incomeMinor - spending.totalExpenseMinor;
+    const excluded = new Set<Currency>([
+      ...income.excludedCurrencies,
+      ...spending.excludedCurrencies,
+    ]);
+
+    months.push({
+      month,
+      currency: reportingCurrency,
+      incomeMinor: income.incomeMinor,
+      incomeDisplay: formatMinor(income.incomeMinor, reportingCurrency),
+      expenseMinor: spending.totalExpenseMinor,
+      expenseDisplay: spending.totalExpenseDisplay,
+      netMinor,
+      netDisplay: formatMinor(netMinor, reportingCurrency),
+      partial: income.partial || spending.partial,
+      excludedCurrencies: [...excluded],
+      topCategories: spending.byCategory.slice(0, maxCategories).map((c) => ({
+        categoryId: c.categoryId,
+        categoryName: c.categoryName,
+        expenseMinor: c.expenseMinor,
+        expenseDisplay: c.expenseDisplay,
+        sharePercent: c.sharePercent,
+      })),
+    });
+  }
+
+  return { months };
+}
+
+function shortMonth(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, 1)).toLocaleString("en-US", {
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
+/** Short deterministic observations for the insight card and the AI copy. */
+export function selectMoneyInsights(input: {
+  spending: SpendingSummary;
+  budgets: BudgetStatus[];
+  history: MonthHistoryRow[];
+  projection: MonthProjection | null;
+}): string[] {
+  const { spending, budgets, history, projection } = input;
+  const insights: string[] = [];
+
+  const over = budgets.find((b) => b.overageMinor > 0n);
+  if (over) {
+    const f = formatBudgetStatus(over);
+    insights.push(`${f.categoryName} is ${f.overageDisplay} over budget.`);
+  } else {
+    const near = budgets.find(
+      (b) => b.budgetMinor > 0n && b.remainingMinor >= 0n && b.remainingMinor * 5n <= b.budgetMinor,
+    );
+    if (near) {
+      const f = formatBudgetStatus(near);
+      insights.push(`${f.categoryName} has ${f.remainingDisplay} left this month.`);
+    }
+  }
+
+  const top = spending.byCategory[0];
+  if (top && top.sharePercent >= 20) {
+    insights.push(
+      `${top.categoryName} is ${top.sharePercent.toFixed(0)}% of spending (${top.expenseDisplay}).`,
+    );
+  }
+
+  if (projection?.projectedExpenseMinor != null && projection.projectedExpenseDisplay) {
+    const previous = history[0];
+    if (previous && previous.expenseMinor > 0n) {
+      const diff = projection.projectedExpenseMinor - previous.expenseMinor;
+      const more = diff > 0n;
+      insights.push(
+        `At this pace you'll spend ${projection.projectedExpenseDisplay} this month, ${formatMinor(
+          more ? diff : -diff,
+          spending.currency,
+        )} ${more ? "more" : "less"} than ${shortMonth(previous.month)}.`,
+      );
+    } else {
+      insights.push(
+        `At this pace you'll spend ${projection.projectedExpenseDisplay} this month.`,
+      );
+    }
+  }
+
+  const prior = history.slice(0, 3);
+  if (prior.length > 0) {
+    let rising: { name: string; percent: number } | null = null;
+    for (const category of spending.byCategory) {
+      let sum = 0n;
+      let months = 0;
+      for (const row of prior) {
+        const match = row.topCategories.find(
+          (c) => c.categoryId === category.categoryId,
+        );
+        if (match) {
+          sum += match.expenseMinor;
+          months += 1;
+        }
+      }
+      if (months === 0 || sum === 0n) continue;
+      const average = sum / BigInt(months);
+      if (average === 0n) continue;
+      if (category.expenseMinor * 100n > average * 125n) {
+        const percent = Number(
+          ((category.expenseMinor - average) * 100n) / average,
+        );
+        if (!rising || percent > rising.percent) {
+          rising = { name: category.categoryName, percent };
+        }
+      }
+    }
+    if (rising) {
+      insights.push(
+        `${rising.name} is ${rising.percent.toFixed(0)}% above your 3-month average.`,
+      );
+    }
+  }
+
+  return insights.slice(0, 4);
 }

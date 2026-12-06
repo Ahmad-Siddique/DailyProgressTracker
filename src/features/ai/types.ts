@@ -7,6 +7,7 @@ export type ResolvedScope = {
   goalIds: string[];
   goalMode: GoalMode;
   month: string | null;
+  monthCount: number;
   monthMode: MonthMode;
   taskSummary: boolean;
 };
@@ -23,6 +24,7 @@ export type AiClientBody = {
   goalIds: string[];
   monthMode: MonthMode;
   month: string | null;
+  monthCount?: number;
   taskSummary: boolean;
   finance: boolean;
   messages: AiTurn[];
@@ -135,6 +137,61 @@ export type MonthlyReviewCopy = {
   budgets: BudgetCopy[] | null;
   cashflow: CashflowCopy | null;
   savings: SavingsCopy[] | null;
+  spending: SpendingCopy | null;
+  history: MonthHistoryCopy[];
+  projection: ProjectionCopy | null;
+  insights: string[];
+};
+
+export type SpendingCategoryCopy = {
+  categoryName: string;
+  expenseMinor: string;
+  expenseDisplay: string;
+  sharePercent: number;
+  transactionCount: number;
+  partial: boolean;
+  excludedCurrencies: string[];
+};
+
+export type SpendingCopy = {
+  currency: string;
+  totalExpenseMinor: string;
+  totalExpenseDisplay: string;
+  transactionCount: number;
+  partial: boolean;
+  excludedCurrencies: string[];
+  byCategory: SpendingCategoryCopy[];
+};
+
+export type MonthHistoryCopy = {
+  month: string;
+  currency: string;
+  incomeMinor: string;
+  incomeDisplay: string;
+  expenseMinor: string;
+  expenseDisplay: string;
+  netMinor: string;
+  netDisplay: string;
+  partial: boolean;
+  excludedCurrencies: string[];
+  topCategories: Array<{
+    categoryName: string;
+    expenseMinor: string;
+    expenseDisplay: string;
+    sharePercent: number;
+  }>;
+};
+
+export type ProjectionCopy = {
+  current: boolean;
+  daysElapsed: number;
+  daysInMonth: number;
+  dailyAverageMinor: string | null;
+  dailyAverageDisplay: string | null;
+  projectedExpenseMinor: string | null;
+  projectedExpenseDisplay: string | null;
+  projectedNetMinor: string | null;
+  projectedNetDisplay: string | null;
 };
 
 export type BudgetCopy = {

@@ -8,6 +8,7 @@ export type AiPanelSeed = {
   goalIds?: string[];
   monthMode?: ResolvedScope["monthMode"];
   month?: string | null;
+  monthCount?: number;
   taskSummary?: boolean;
   finance?: boolean;
 };
@@ -33,6 +34,7 @@ const defaultScope = (): ResolvedScope => ({
   goalIds: [],
   goalMode: "none",
   month: null,
+  monthCount: 1,
   monthMode: "none",
   taskSummary: false,
 });
@@ -53,6 +55,7 @@ export function AiProvider({ children }: { children: React.ReactNode }) {
       goalIds: seed.goalIds ?? prev.goalIds,
       goalMode: seed.goalMode ?? prev.goalMode,
       month: seed.month !== undefined ? seed.month : prev.month,
+      monthCount: seed.monthCount ?? prev.monthCount,
       monthMode: seed.monthMode ?? prev.monthMode,
       taskSummary: seed.taskSummary ?? prev.taskSummary,
     }));
