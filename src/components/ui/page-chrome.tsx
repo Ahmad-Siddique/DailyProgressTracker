@@ -58,16 +58,13 @@ export function PageSection({
   );
 }
 
-export function SurfaceCard({
-  children,
-  className,
-  interactive,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement> & {
-  interactive?: boolean;
-}) {
+export const SurfaceCard = React.forwardRef<
+  HTMLDivElement,
+  React.HTMLAttributes<HTMLDivElement> & { interactive?: boolean }
+>(function SurfaceCard({ children, className, interactive, ...props }, ref) {
   return (
     <div
+      ref={ref}
       className={cn(
         interactive ? "db-surface-interactive" : "db-surface",
         "p-4",
@@ -78,7 +75,7 @@ export function SurfaceCard({
       {children}
     </div>
   );
-}
+});
 
 export function EmptyState({
   message,

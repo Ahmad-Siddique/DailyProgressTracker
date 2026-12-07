@@ -23,8 +23,8 @@ test.describe("Board day record", () => {
     await page.getByRole("button", { name: "Save" }).click();
     const card = page.locator("article", { hasText: title });
     await expect(card).toBeVisible({ timeout: 15_000 });
-    await card.locator("summary").filter({ hasText: /^Move$/ }).click();
-    await card.getByRole("menuitem", { name: "Done" }).click();
+    await card.getByRole("button", { name: `Move ${title}` }).click();
+    await page.getByRole("menuitem", { name: "Done" }).click();
     await expect(
       page.locator('section[aria-labelledby="col-done"]').locator("article", {
         hasText: title,
@@ -40,8 +40,12 @@ test.describe("Board day record", () => {
     await expect(page.getByText("Day record saved.")).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByText(title).first()).toBeVisible();
-    await expect(page.getByText("Done")).toBeVisible();
+    const dayItem = page
+      .getByText(title)
+      .first()
+      .locator("xpath=ancestor::div[contains(@class,'db-surface')]");
+    await expect(dayItem).toBeVisible();
+    await expect(dayItem.getByText("Done", { exact: true })).toBeVisible();
 
     await page.reload();
     await page.getByRole("tab", { name: "Day record" }).click();

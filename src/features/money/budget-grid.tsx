@@ -13,7 +13,6 @@ import {
   selectBudgetStatus,
   selectFxRateForMonth,
   shiftMonthKey,
-  type BudgetStatus,
   type MonthHistoryRow,
   type SpendingSummary,
 } from "./selectors";
@@ -43,45 +42,37 @@ function suggestedMinor(
   return sum / BigInt(months);
 }
 
-function BudgetRow({
-  categoryId,
-  categoryName,
-  budget,
-  status,
-  spentDisplay,
-  spentPartial,
-  suggestion,
-  month,
-  currency,
-  onSaved,
-}: {
+type BudgetItem = {
   categoryId: string;
   categoryName: string;
   budget: MoneyBudget | null;
-  status: BudgetStatus | null;
+  status: ReturnType<typeof formatBudgetStatus> | null;
   spentDisplay: string;
-  spentPartial: boolean;
+  partial: boolean;
   suggestion: bigint | null;
-  month: string;
-  currency: "PKR" | "USD";
-  onSaved: () => void;
-}) {
+};
+
+function useBudgetDraft(
+  item: BudgetItem,
+  month: string,
+  currency: "PKR" | "USD",
+  onSaved: () => void,
+) {
   const [value, setValue] = React.useState(
-    budget ? majorString(budget.amountMinor) : "",
+    item.budget ? majorString(item.budget.amountMinor) : "",
   );
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const budgetId = item.budget?.id;
+  const budgetMinor = item.budget?.amountMinor;
 
   React.useEffect(() => {
-    setValue(budget ? majorString(budget.amountMinor) : "");
+    setValue(budgetMinor != null ? majorString(budgetMinor) : "");
     setError(null);
-  }, [budget?.id, budget?.amountMinor, month]);
-
-  const statusDisplay = status ? formatBudgetStatus(status) : null;
-  const disabled = saving || value.trim() === "";
+  }, [budgetId, budgetMinor, month]);
 
   async function save() {
-    if (disabled) return;
+    if (saving || value.trim() === "") return;
     const parsed = Number.parseFloat(value.replace(/,/g, ""));
     if (!Number.isFinite(parsed) || parsed < 0) {
       setError("Enter a valid amount.");
@@ -91,12 +82,12 @@ function BudgetRow({
     setError(null);
     try {
       const result = await upsertBudget(createClient(), {
-        id: budget?.id,
-        categoryId,
+        id: budgetId,
+        categoryId: item.categoryId,
         month,
         currency,
         amountMinor: BigInt(Math.round(parsed * 100)),
-        baseVersion: budget?.version,
+        baseVersion: item.budget?.version,
       });
       if (!result.ok) {
         setError(result.error);
@@ -108,64 +99,180 @@ function BudgetRow({
     }
   }
 
+  return {
+    value,
+    setValue,
+    saving,
+    error,
+    disabled: saving || value.trim() === "",
+    save,
+  };
+}
+
+function BudgetField({
+  item,
+  month,
+  currency,
+  onSaved,
+  align,
+}: {
+  item: BudgetItem;
+  month: string;
+  currency: "PKR" | "USD";
+  onSaved: () => void;
+  align: "row" | "column";
+}) {
+  const draft = useBudgetDraft(item, month, currency, onSaved);
+  const suggestion = item.suggestion;
+
+  const inRow = align === "row";
+
   return (
-    <tr className="border-b border-border/40 last:border-0">
+    <div className={inRow ? "space-y-1" : "space-y-2"}>
+      <div className={inRow ? "flex items-center justify-end gap-1" : "flex items-end gap-2"}>
+        <label
+          className={
+            inRow ? "sr-only" : "min-w-0 flex-1 text-xs text-muted-foreground"
+          }
+        >
+          {inRow ? null : "Budget"}
+          <Input
+            aria-label={`Budget for ${item.categoryName}`}
+            className={inRow ? "w-28 text-right" : "mt-1 w-full text-right"}
+            inputMode="decimal"
+            placeholder={suggestion ? majorString(suggestion) : "0.00"}
+            value={draft.value}
+            onChange={(e) => draft.setValue(e.target.value)}
+          />
+        </label>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => void draft.save()}
+          disabled={draft.disabled}
+        >
+          {draft.saving ? "…" : "Save"}
+        </Button>
+      </div>
+      {suggestion && !item.budget ? (
+        <button
+          type="button"
+          className={
+            inRow
+              ? "w-full text-right text-xs underline"
+              : "db-tap-y w-full text-left text-xs underline"
+          }
+          onClick={() => draft.setValue(majorString(suggestion))}
+        >
+          Use 3-month avg {formatMinor(suggestion, currency)}
+        </button>
+      ) : null}
+      {draft.error ? (
+        <p
+          role="alert"
+          className={
+            inRow
+              ? "text-right text-xs text-destructive"
+              : "text-xs text-destructive"
+          }
+        >
+          {draft.error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function BudgetRow({
+  item,
+  month,
+  currency,
+  onSaved,
+}: {
+  item: BudgetItem;
+  month: string;
+  currency: "PKR" | "USD";
+  onSaved: () => void;
+}) {
+  const status = item.status;
+  return (
+    <tr data-testid="budget-item" className="border-b border-border/40 last:border-0">
       <td className="px-3 py-2">
-        <span className="font-medium">{categoryName}</span>
-        {statusDisplay?.partial || spentPartial ? (
+        <span className="font-medium">{item.categoryName}</span>
+        {item.partial ? (
           <span className="ml-2 text-xs text-muted-foreground">Partial</span>
         ) : null}
       </td>
-      <td className="px-3 py-2 text-right tabular-nums">{spentDisplay}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{item.spentDisplay}</td>
       <td className="px-3 py-2">
-        <div className="flex items-center justify-end gap-1">
-          <Input
-            aria-label={`Budget for ${categoryName}`}
-            className="w-28 text-right"
-            inputMode="decimal"
-            placeholder={suggestion ? majorString(suggestion) : "0.00"}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-          />
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => void save()}
-            disabled={disabled}
-          >
-            {saving ? "…" : "Save"}
-          </Button>
-        </div>
-        {suggestion && !budget ? (
-          <button
-            type="button"
-            className="mt-1 w-full text-right text-xs underline"
-            onClick={() => setValue(majorString(suggestion))}
-          >
-            Use 3-month avg {formatMinor(suggestion, currency)}
-          </button>
-        ) : null}
-        {error ? (
-          <p role="alert" className="mt-1 text-right text-xs text-destructive">
-            {error}
-          </p>
-        ) : null}
+        <BudgetField
+          item={item}
+          month={month}
+          currency={currency}
+          onSaved={onSaved}
+          align="row"
+        />
       </td>
       <td className="px-3 py-2 text-right text-sm tabular-nums">
-        {statusDisplay ? (
-          statusDisplay.overageMinor > 0n ? (
+        {status ? (
+          status.overageMinor > 0n ? (
             <span className="text-destructive">
-              {statusDisplay.overageDisplay} over
+              {status.overageDisplay} over
             </span>
           ) : (
-            <span>{statusDisplay.remainingDisplay} left</span>
+            <span>{status.remainingDisplay} left</span>
           )
         ) : (
           <span className="text-muted-foreground">—</span>
         )}
       </td>
     </tr>
+  );
+}
+
+function BudgetCard({
+  item,
+  month,
+  currency,
+  onSaved,
+}: {
+  item: BudgetItem;
+  month: string;
+  currency: "PKR" | "USD";
+  onSaved: () => void;
+}) {
+  const status = item.status;
+  return (
+    <div data-testid="budget-item" className="db-surface space-y-2 p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="font-medium">{item.categoryName}</span>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          Spent {item.spentDisplay}
+          {item.partial ? " · Partial" : ""}
+        </span>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {status ? (
+          status.overageMinor > 0n ? (
+            <span className="text-destructive">
+              {status.overageDisplay} over budget
+            </span>
+          ) : (
+            <span>{status.remainingDisplay} left</span>
+          )
+        ) : (
+          "No budget set"
+        )}
+      </p>
+      <BudgetField
+        item={item}
+        month={month}
+        currency={currency}
+        onSaved={onSaved}
+        align="column"
+      />
+    </div>
   );
 }
 
@@ -220,9 +327,51 @@ export function BudgetGrid({
     );
   }
 
+  const items: BudgetItem[] = expenseCategories.map((category) => {
+    const budget = byCategory.get(category.id) ?? null;
+    const spentRow = spending.byCategory.find(
+      (row) => row.categoryId === category.id,
+    );
+    const status = budget
+      ? selectBudgetStatus(
+          {
+            id: budget.id,
+            categoryId: budget.categoryId,
+            categoryName: budget.categoryName,
+            month: budget.month,
+            currency: budget.currency,
+            amountMinor: budget.amountMinor,
+          },
+          data.ledger,
+          rate,
+        )
+      : null;
+    return {
+      categoryId: category.id,
+      categoryName: category.name,
+      budget,
+      status: status ? formatBudgetStatus(status) : null,
+      spentDisplay:
+        spentRow?.expenseDisplay ?? formatMinor(0n, data.reportingCurrency),
+      partial: (status?.partial ?? false) || (spentRow?.partial ?? false),
+      suggestion: suggestedMinor(category.id, history),
+    };
+  });
+
   return (
     <PageSection title="Budgets">
-      <SurfaceCard className="overflow-x-auto p-0">
+      <div className="grid gap-2 md:hidden">
+        {items.map((item) => (
+          <BudgetCard
+            key={item.categoryId}
+            item={item}
+            month={month}
+            currency={data.reportingCurrency}
+            onSaved={() => void invalidate()}
+          />
+        ))}
+      </div>
+      <SurfaceCard className="hidden overflow-x-auto p-0 md:block">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border/60 text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -233,44 +382,15 @@ export function BudgetGrid({
             </tr>
           </thead>
           <tbody>
-            {expenseCategories.map((category) => {
-              const budget = byCategory.get(category.id) ?? null;
-              const status = budget
-                ? selectBudgetStatus(
-                    {
-                      id: budget.id,
-                      categoryId: budget.categoryId,
-                      categoryName: budget.categoryName,
-                      month: budget.month,
-                      currency: budget.currency,
-                      amountMinor: budget.amountMinor,
-                    },
-                    data.ledger,
-                    rate,
-                  )
-                : null;
-              const spentRow = spending.byCategory.find(
-                (row) => row.categoryId === category.id,
-              );
-              return (
-                <BudgetRow
-                  key={category.id}
-                  categoryId={category.id}
-                  categoryName={category.name}
-                  budget={budget}
-                  status={status}
-                  spentDisplay={
-                    spentRow?.expenseDisplay ??
-                    formatMinor(0n, data.reportingCurrency)
-                  }
-                  spentPartial={spentRow?.partial ?? false}
-                  suggestion={suggestedMinor(category.id, history)}
-                  month={month}
-                  currency={data.reportingCurrency}
-                  onSaved={() => void invalidate()}
-                />
-              );
-            })}
+            {items.map((item) => (
+              <BudgetRow
+                key={item.categoryId}
+                item={item}
+                month={month}
+                currency={data.reportingCurrency}
+                onSaved={() => void invalidate()}
+              />
+            ))}
           </tbody>
         </table>
       </SurfaceCard>

@@ -17,7 +17,7 @@ import type { ProfileRow } from "@/types/database";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
+import { Portal, useOverlayBehavior } from "@/components/ui/overlay";
 
 type QuickAddKind = "task" | "goal_item" | "expense" | "contribution";
 
@@ -49,6 +49,13 @@ export function QuickAdd({
     { id: string; name: string }[]
   >([]);
   const [funds, setFunds] = React.useState<{ id: string; name: string }[]>([]);
+  const panelRef = React.useRef<HTMLDivElement>(null);
+
+  useOverlayBehavior({
+    active: open,
+    onClose: () => setOpen(false),
+    containerRef: panelRef,
+  });
 
   React.useEffect(() => {
     const dirty =
@@ -306,177 +313,180 @@ export function QuickAdd({
       >
         Quick Add
       </Button>
-      {open ? (
-        <>
-          <button
-            type="button"
-            className="fixed inset-0 z-30 bg-foreground/10 backdrop-blur-[1px]"
-            aria-label="Close Quick Add"
-            onClick={() => setOpen(false)}
-          />
-          <div
-            id="quick-add-panel"
-            role="dialog"
-            aria-label="Quick Add"
-            className={cn(
-              "db-surface fixed inset-x-4 bottom-28 z-40 max-w-md animate-scale-in p-4 shadow-premium md:inset-x-auto md:right-8",
-            )}
-          >
-          <div className="flex gap-2">
-            <Button
+      <Portal>
+        {open ? (
+          <>
+            <button
               type="button"
-              variant={kind === "task" ? "default" : "outline"}
-              onClick={() => setKind("task")}
-            >
-              Task
-            </Button>
-            <Button
-              type="button"
-              variant={kind === "goal_item" ? "default" : "outline"}
-              onClick={() => setKind("goal_item")}
-            >
-              Goal item
-            </Button>
-            <Button
-              type="button"
-              variant={kind === "expense" ? "default" : "outline"}
-              onClick={() => setKind("expense")}
-            >
-              Expense
-            </Button>
-            <Button
-              type="button"
-              variant={kind === "contribution" ? "default" : "outline"}
-              onClick={() => setKind("contribution")}
-            >
-              Contribution
-            </Button>
-          </div>
-          {kind === "goal_item" ? (
-            <div className="mt-3">
-              <Label htmlFor="qa-goal">Goal</Label>
-              <select
-                id="qa-goal"
-                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={goalId}
-                onChange={(e) => setGoalId(e.target.value)}
-              >
-                {goals.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
-          {kind === "expense" ? (
-            <div className="mt-3 grid gap-2">
-              <Label htmlFor="qa-amount">Amount</Label>
-              <Input
-                id="qa-amount"
-                inputMode="decimal"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-              />
-              <Label htmlFor="qa-cat">Category</Label>
-              <select
-                id="qa-cat"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              <Label htmlFor="qa-acct">Account</Label>
-              <select
-                id="qa-acct"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}
-              >
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
-          {kind === "contribution" ? (
-            <div className="mt-3 grid gap-2">
-              <Label htmlFor="qa-camt">Amount</Label>
-              <Input
-                id="qa-camt"
-                inputMode="decimal"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-              />
-              <Label htmlFor="qa-fund">Fund</Label>
-              <select
-                id="qa-fund"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={fundId}
-                onChange={(e) => setFundId(e.target.value)}
-              >
-                {funds.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
-          {(kind === "task" || kind === "goal_item") && (
-          <div className="mt-3">
-            <Label htmlFor="qa-title">Title</Label>
-            <Input
-              id="qa-title"
-              className="mt-1"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              className="fixed inset-0 z-[70] bg-foreground/20 backdrop-blur-[2px]"
+              aria-label="Close Quick Add"
+              onClick={() => setOpen(false)}
             />
-          </div>
-          )}
-          {kind === "task" && previewReady ? (
-            <p
-              className="mt-2 text-sm text-muted-foreground"
-              data-testid="task-time-preview"
+            <div
+              ref={panelRef}
+              id="quick-add-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Quick Add"
+              tabIndex={-1}
+              className="db-surface db-overlay-scroll fixed inset-x-3 bottom-[calc(var(--db-tabbar-height)+env(safe-area-inset-bottom)+0.75rem)] z-[80] max-h-[calc(100dvh-var(--db-tabbar-height)-env(safe-area-inset-bottom)-1.5rem)] max-w-md animate-scale-in overflow-y-auto p-4 shadow-premium outline-none md:inset-x-auto md:bottom-8 md:right-8 md:max-h-[calc(100dvh-4rem)] md:w-[28rem]"
             >
-              {timePreview}
-            </p>
-          ) : null}
-          <div className="mt-4 flex gap-2">
-            <Button
-              type="button"
-              disabled={
-                kind === "task"
-                  ? taskSaveDisabled
-                  : kind === "goal_item"
-                    ? goalSaveDisabled
-                    : kind === "expense"
-                      ? expenseSaveDisabled
-                      : contributionSaveDisabled
-              }
-              onClick={() => void onSave()}
-            >
-              Save
-            </Button>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-          </div>
-          {status ? (
-            <p className="mt-2 text-sm text-destructive" role="alert">
-              {status}
-            </p>
-          ) : null}
-          </div>
-        </>
-      ) : null}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <Button
+                  type="button"
+                  variant={kind === "task" ? "default" : "outline"}
+                  onClick={() => setKind("task")}
+                >
+                  Task
+                </Button>
+                <Button
+                  type="button"
+                  variant={kind === "goal_item" ? "default" : "outline"}
+                  onClick={() => setKind("goal_item")}
+                >
+                  Goal item
+                </Button>
+                <Button
+                  type="button"
+                  variant={kind === "expense" ? "default" : "outline"}
+                  onClick={() => setKind("expense")}
+                >
+                  Expense
+                </Button>
+                <Button
+                  type="button"
+                  variant={kind === "contribution" ? "default" : "outline"}
+                  onClick={() => setKind("contribution")}
+                >
+                  Contribution
+                </Button>
+              </div>
+              {kind === "goal_item" ? (
+                <div className="mt-3">
+                  <Label htmlFor="qa-goal">Goal</Label>
+                  <select
+                    id="qa-goal"
+                    className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    value={goalId}
+                    onChange={(e) => setGoalId(e.target.value)}
+                  >
+                    {goals.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              {kind === "expense" ? (
+                <div className="mt-3 grid gap-2">
+                  <Label htmlFor="qa-amount">Amount</Label>
+                  <Input
+                    id="qa-amount"
+                    inputMode="decimal"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                  />
+                  <Label htmlFor="qa-cat">Category</Label>
+                  <select
+                    id="qa-cat"
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)}
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Label htmlFor="qa-acct">Account</Label>
+                  <select
+                    id="qa-acct"
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    value={accountId}
+                    onChange={(e) => setAccountId(e.target.value)}
+                  >
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              {kind === "contribution" ? (
+                <div className="mt-3 grid gap-2">
+                  <Label htmlFor="qa-camt">Amount</Label>
+                  <Input
+                    id="qa-camt"
+                    inputMode="decimal"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                  />
+                  <Label htmlFor="qa-fund">Fund</Label>
+                  <select
+                    id="qa-fund"
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    value={fundId}
+                    onChange={(e) => setFundId(e.target.value)}
+                  >
+                    {funds.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              {(kind === "task" || kind === "goal_item") && (
+              <div className="mt-3">
+                <Label htmlFor="qa-title">Title</Label>
+                <Input
+                  id="qa-title"
+                  className="mt-1"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </div>
+              )}
+              {kind === "task" && previewReady ? (
+                <p
+                  className="mt-2 text-sm text-muted-foreground"
+                  data-testid="task-time-preview"
+                >
+                  {timePreview}
+                </p>
+              ) : null}
+              {status ? (
+                <p className="mt-2 text-sm text-destructive" role="alert">
+                  {status}
+                </p>
+              ) : null}
+              <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 flex gap-2 border-t border-border/70 bg-card/95 p-4 backdrop-blur-sm">
+                <Button
+                  type="button"
+                  disabled={
+                    kind === "task"
+                      ? taskSaveDisabled
+                      : kind === "goal_item"
+                        ? goalSaveDisabled
+                        : kind === "expense"
+                          ? expenseSaveDisabled
+                          : contributionSaveDisabled
+                  }
+                  onClick={() => void onSave()}
+                >
+                  Save
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          </>
+        ) : null}
+      </Portal>
     </>
   );
 }

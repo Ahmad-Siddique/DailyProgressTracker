@@ -79,7 +79,7 @@ export function RegisterServiceWorker() {
 
   return (
     <div
-      className="fixed left-0 right-0 top-0 z-[60] border-b border-primary/20 bg-card/90 px-4 py-2.5 text-sm shadow-premium backdrop-blur-md"
+      className="fixed left-0 right-0 top-0 z-[60] border-b border-primary/20 bg-card/90 px-4 pb-2.5 pt-[calc(env(safe-area-inset-top)+0.625rem)] text-sm shadow-premium backdrop-blur-md"
       style={{ animation: "db-fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both" }}
       role="status"
       data-testid="sw-update-banner"

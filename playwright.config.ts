@@ -176,6 +176,19 @@ export default defineConfig({
         viewport: { width: 360, height: 780 },
       },
     },
+    {
+      name: "phase7-mobile",
+      testMatch: /phase7-mobile-.*\.spec\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: phase1Base,
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        deviceScaleFactor: 3,
+        reducedMotion: "reduce",
+      },
+    },
   ],
   webServer: [
     {

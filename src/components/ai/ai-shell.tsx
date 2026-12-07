@@ -29,7 +29,7 @@ function ShellBody({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen min-w-0 flex-1 flex-col md:flex-row">
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border/80 bg-background/80 px-4 py-3 backdrop-blur-md">
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border/80 bg-background/80 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] backdrop-blur-md">
           <span className="font-display text-base font-semibold tracking-tight text-foreground md:hidden">
             Dayboard
           </span>

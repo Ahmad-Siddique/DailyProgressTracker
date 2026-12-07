@@ -200,12 +200,16 @@ export default function SettingsPage() {
   }
 
   async function confirmSignOut() {
-    await unregisterPush();
     const supabase = createClient();
-    const { data } = await supabase.auth.getUser();
-    const uid = data.user?.id;
-    if (uid) {
-      await deleteOwnerDatabase(uid);
+    try {
+      await unregisterPush();
+      const { data } = await supabase.auth.getUser();
+      const uid = data.user?.id;
+      if (uid) {
+        await deleteOwnerDatabase(uid);
+      }
+    } catch {
+      // Local cleanup must not trap the owner in a signed-in session.
     }
     // The service worker caches rendered pages per account. Drop them before
     // the session ends so the next account cannot read them offline.

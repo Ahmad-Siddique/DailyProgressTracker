@@ -418,7 +418,7 @@ export function MoneyView() {
           </ul>
         )}
         <form
-          className="mt-4 flex flex-wrap items-end gap-2"
+          className="mt-4 grid gap-2 sm:flex sm:flex-wrap sm:items-end"
           onSubmit={async (e) => {
             e.preventDefault();
             setMoneyStatus(null);
@@ -434,7 +434,7 @@ export function MoneyView() {
             }
           }}
         >
-          <label className="text-sm">
+          <label className="block text-sm sm:w-auto">
             Name{" "}
             <Input
               className="mt-1"
@@ -442,7 +442,7 @@ export function MoneyView() {
               onChange={(e) => setNewAccountName(e.target.value)}
             />
           </label>
-          <label className="text-sm">
+          <label className="block text-sm sm:w-auto">
             Currency{" "}
             <select
               className="db-input mt-1"

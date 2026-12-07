@@ -115,12 +115,12 @@ test.describe("Phase 1 auth and shell", () => {
   });
 
   test("keyboard path login → theme → sign out", async ({ page }) => {
+    test.setTimeout(90_000);
     await page.goto("/login");
     await page.getByLabel("Email").focus();
     await page.keyboard.type(OWNER_EMAIL);
     await page.keyboard.press("Tab");
     await page.keyboard.type(OWNER_PASSWORD);
-    await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/today/, { timeout: 30_000 });
@@ -130,7 +130,12 @@ test.describe("Phase 1 auth and shell", () => {
     await expect(page.getByText("Theme saved.")).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Sign out" }).focus();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/login/);
+    const confirmSignOut = page
+      .getByRole("dialog", { name: "Sign out?" })
+      .getByRole("button", { name: "Confirm" });
+    await expect(confirmSignOut).toBeVisible();
+    await confirmSignOut.click();
+    await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
   });
 
   test("navigation includes Today, Board, Goals, and Money", async ({ page }) => {

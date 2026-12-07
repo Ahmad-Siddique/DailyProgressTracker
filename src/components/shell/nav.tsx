@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Portal, useOverlayBehavior } from "@/components/ui/overlay";
 
 const PRIMARY_LINKS = [
   { href: "/today", label: "Today" },
@@ -90,6 +91,15 @@ function TabDot({ active }: { active: boolean }) {
 export function MobileTabBar() {
   const [moreOpen, setMoreOpen] = React.useState(false);
   const pathname = usePathname();
+  const sheetRef = React.useRef<HTMLDivElement>(null);
+
+  useOverlayBehavior({
+    active: moreOpen,
+    onClose: () => setMoreOpen(false),
+    containerRef: sheetRef,
+    // Navigation happens from this sheet, so let the router own history here.
+    handleBack: false,
+  });
 
   const moreActive = MORE_LINKS.some(
     (l) => pathname === l.href || pathname.startsWith(`${l.href}/`),
@@ -98,7 +108,7 @@ export function MobileTabBar() {
   return (
     <>
       <nav
-        className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-border/80 bg-background/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 flex h-[calc(var(--db-tabbar-height)+env(safe-area-inset-bottom))] border-t border-border/80 bg-background/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg md:hidden"
         aria-label="Primary"
       >
         {PRIMARY_LINKS.map((l) => {
@@ -131,42 +141,48 @@ export function MobileTabBar() {
           More
         </Button>
       </nav>
-      {moreOpen ? (
-        <>
-          <button
-            type="button"
-            className="fixed inset-0 z-40 bg-foreground/15 backdrop-blur-[2px] md:hidden"
-            aria-label="Close menu"
-            onClick={() => setMoreOpen(false)}
-          />
-          <div
-            id="mobile-more-sheet"
-            role="dialog"
-            aria-label="More destinations"
-            className="fixed inset-x-0 bottom-14 z-50 rounded-t-2xl border border-border/80 bg-card/95 p-5 shadow-premium backdrop-blur-xl md:hidden"
-            style={{ animation: "db-sheet-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) both" }}
-          >
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-muted" aria-hidden />
-            <div className="flex flex-col gap-1">
-              {MORE_LINKS.map((l) => (
-                <NavLink
-                  key={l.href}
-                  {...l}
-                  onNavigate={() => setMoreOpen(false)}
-                />
-              ))}
-            </div>
-            <Button
+      <Portal>
+        {moreOpen ? (
+          <>
+            <button
               type="button"
-              variant="outline"
-              className="mt-4 w-full"
+              className="fixed inset-0 z-[70] bg-foreground/20 backdrop-blur-[2px] md:hidden"
+              aria-label="Close menu"
               onClick={() => setMoreOpen(false)}
+            />
+            <div
+              ref={sheetRef}
+              id="mobile-more-sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label="More destinations"
+              tabIndex={-1}
+              className="db-overlay-scroll fixed inset-x-0 bottom-[calc(var(--db-tabbar-height)+env(safe-area-inset-bottom))] z-[80] max-h-[calc(100dvh-var(--db-tabbar-height)-env(safe-area-inset-bottom)-1rem)] overflow-y-auto rounded-t-2xl border border-border/80 bg-card/95 p-5 shadow-premium backdrop-blur-xl outline-none md:hidden"
+              style={{ animation: "db-sheet-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) both" }}
             >
-              Close
-            </Button>
-          </div>
-        </>
-      ) : null}
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-muted" aria-hidden />
+              <div className="flex flex-col gap-1">
+                {MORE_LINKS.map((l) => (
+                  <NavLink
+                    key={l.href}
+                    {...l}
+                    className="flex min-h-11 items-center"
+                    onNavigate={() => setMoreOpen(false)}
+                  />
+                ))}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-4 w-full"
+                onClick={() => setMoreOpen(false)}
+              >
+                Close
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </Portal>
     </>
   );
 }

@@ -121,12 +121,12 @@ export function CategoryManager({
                   {rows.map((category) => (
                     <li
                       key={category.id}
-                      className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-muted/60 px-2.5 py-1 text-xs"
+                      className="db-tap-y inline-flex items-center gap-1 rounded-full border border-border/80 bg-muted/60 pl-2.5 pr-1 text-xs"
                     >
                       {category.name}
                       <button
                         type="button"
-                        className="underline"
+                        className="db-tap inline-flex items-center justify-center rounded-full text-base underline md:text-xs"
                         onClick={() => void archive(category)}
                         aria-label={`Archive ${category.name}`}
                       >

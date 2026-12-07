@@ -9,7 +9,7 @@
     --foreground: 30 10% 12%;
     --card: 40 25% 99%;
     --card-foreground: 30 10% 12%;
-    --primary: 32 62% 42%;
+    --primary: 32 62% 36%;
     --primary-foreground: 40 30% 98%;
     --muted: 38 14% 92%;
     --muted-foreground: 30 8% 42%;
@@ -19,10 +19,11 @@
     --destructive-foreground: 40 30% 98%;
     --border: 35 12% 88%;
     --input: 35 12% 88%;
-    --ring: 32 62% 42%;
+    --ring: 32 62% 36%;
     --radius: 0.75rem;
     --surface-elevated: 0 0% 100% / 0.72;
     --glow: 32 80% 55%;
+    --db-tabbar-height: 3.5rem;
   }
 
   .dark {
@@ -167,8 +168,13 @@
   }
 
   .db-fab {
-    @apply fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-40 md:bottom-8;
+    @apply fixed bottom-[calc(var(--db-tabbar-height)+env(safe-area-inset-bottom)+0.75rem)] right-4 z-40 md:bottom-8;
     animation: db-fab-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  .db-overlay-scroll {
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   .db-input {
@@ -243,10 +249,26 @@
   }
 }
 
-/* Board card Move menu — hide default disclosure marker if utilities fail to load */
-article[data-task-id] summary {
-  list-style: none;
+/* Touch targets stay at least 44px on phones and coarse pointers without
+   bulking up desktop density. `-y` only lifts the height. */
+@media (max-width: 767px), (pointer: coarse) {
+  .db-tap {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+  .db-tap-y {
+    min-height: 2.75rem;
+  }
 }
-article[data-task-id] summary::-webkit-details-marker {
-  display: none;
+
+/* iOS Safari zooms the page when a focused field is below 16px. Keep fields
+   at 16px on phones/coarse pointers so sheets and dialogs do not jump. */
+@media (max-width: 767px), (pointer: coarse) {
+  input,
+  select,
+  textarea,
+  .db-input {
+    /* Utilities such as `text-sm` set 14px, so this needs to win. */
+    font-size: 16px !important;
+  }
 }

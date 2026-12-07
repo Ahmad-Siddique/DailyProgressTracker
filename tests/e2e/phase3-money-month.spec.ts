@@ -85,7 +85,7 @@ test.describe("Phase 3 money month view", () => {
       });
 
       const budgetRow = page
-        .getByRole("row")
+        .locator('[data-testid="budget-item"]:visible')
         .filter({ hasText: categoryName })
         .first();
       await budgetRow

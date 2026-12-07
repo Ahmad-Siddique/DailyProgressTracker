@@ -38,8 +38,8 @@ test.describe("Phase 2 board and goals", () => {
     await page.getByLabel("Title").fill(title);
     await page.getByRole("button", { name: "Save" }).click();
     const card = page.locator("article", { hasText: title });
-    await card.locator("summary").filter({ hasText: /^Move$/ }).click();
-    await card.getByRole("menuitem", { name: "In Progress" }).click();
+    await card.getByRole("button", { name: `Move ${title}` }).click();
+    await page.getByRole("menuitem", { name: "In Progress" }).click();
     const inProgressCol = page.locator(
       'section[aria-labelledby="col-in_progress"]',
     );
@@ -47,8 +47,10 @@ test.describe("Phase 2 board and goals", () => {
       inProgressCol.locator("article", { hasText: title }),
     ).toBeVisible({ timeout: 15_000 });
     const inProgressCard = inProgressCol.locator("article", { hasText: title });
-    await inProgressCard.locator("summary").filter({ hasText: /^Move$/ }).click();
-    await inProgressCard.getByRole("menuitem", { name: "Done" }).click();
+    await inProgressCard
+      .getByRole("button", { name: `Move ${title}` })
+      .click();
+    await page.getByRole("menuitem", { name: "Done" }).click();
     const doneCol = page.locator('section[aria-labelledby="col-done"]');
     await expect(
       doneCol.locator("article", { hasText: title }),
@@ -91,7 +93,7 @@ test.describe("Phase 2 board and goals", () => {
     await page
       .locator("[data-item-id]")
       .first()
-      .getByRole("button", { name: "Done" })
+      .getByRole("checkbox")
       .click();
     await expect(page.getByTestId("goal-progress")).toContainText(
       "1 of 50 (2%)",

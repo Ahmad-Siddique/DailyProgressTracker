@@ -162,14 +162,20 @@ function DoneToggle({
       disabled={busy}
       onClick={onToggle}
       className={cn(
-        "flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px] transition-colors",
-        checked
-          ? "border-emerald-600 bg-emerald-600 text-white"
-          : "border-border bg-background hover:border-primary/50",
+        "db-tap flex shrink-0 items-center justify-center rounded",
         busy && "opacity-50",
       )}
     >
-      {checked ? "✓" : ""}
+      <span
+        className={cn(
+          "flex h-5 w-5 items-center justify-center rounded border text-[11px] transition-colors",
+          checked
+            ? "border-emerald-600 bg-emerald-600 text-white"
+            : "border-border bg-background hover:border-primary/50",
+        )}
+      >
+        {checked ? "✓" : ""}
+      </span>
     </button>
   );
 }

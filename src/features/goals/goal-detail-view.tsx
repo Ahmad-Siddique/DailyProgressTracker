@@ -85,6 +85,7 @@ import { useAi } from "@/components/ai/ai-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Menu } from "@/components/ui/menu";
 import { Textarea } from "@/components/ui/textarea";
 import {
   EmptyState,
@@ -235,7 +236,7 @@ function ItemRow({
         <button
           type="button"
           ref={setActivatorNodeRef}
-          className="shrink-0 touch-none cursor-grab rounded px-0.5 text-muted-foreground hover:text-foreground active:cursor-grabbing"
+          className="db-tap flex shrink-0 touch-none cursor-grab items-center justify-center rounded text-muted-foreground hover:text-foreground active:cursor-grabbing"
           aria-label={`Drag ${item.title}`}
           title="Drag to reorder"
           {...attributes}
@@ -257,14 +258,20 @@ function ItemRow({
             onStatus(raw, item.status === "done" ? "not_started" : "done")
           }
           className={cn(
-            "flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px] transition-colors",
-            item.status === "done"
-              ? "border-emerald-600 bg-emerald-600 text-white"
-              : "border-border bg-background hover:border-primary/50",
+            "db-tap flex shrink-0 items-center justify-center rounded",
             pending && "opacity-50",
           )}
         >
-          {item.status === "done" ? "✓" : ""}
+          <span
+            className={cn(
+              "flex h-5 w-5 items-center justify-center rounded border text-[11px] transition-colors",
+              item.status === "done"
+                ? "border-emerald-600 bg-emerald-600 text-white"
+                : "border-border bg-background hover:border-primary/50",
+            )}
+          >
+            {item.status === "done" ? "✓" : ""}
+          </span>
         </button>
         <button
           type="button"
@@ -279,9 +286,23 @@ function ItemRow({
             {linked.length} {linked.length === 1 ? "task" : "tasks"}
           </span>
         ) : null}
+        <Menu
+          label={`More actions for ${item.title}`}
+          trigger="⋯"
+          buttonClassName="shrink-0 px-2"
+          items={[
+            { label: "Rename", onSelect: onEdit },
+            { label: "Create task", onSelect: onCreateTask },
+            { label: "Link task", onSelect: onToggleLink },
+            { label: "Delete", onSelect: onDelete, danger: true },
+          ]}
+        />
+      </div>
+
+      <div className="mt-1 flex items-center gap-1 pl-7">
         <select
           aria-label={`Status for ${item.title}`}
-          className="w-[6.6rem] shrink-0 rounded-md border border-input bg-background px-1.5 py-1 text-[11px]"
+          className="db-tap-y min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-1 text-[11px] md:w-[6.6rem] md:flex-none"
           value={item.status}
           disabled={pending}
           onChange={(event) => onStatus(raw, event.target.value as GoalItemStatus)}
@@ -292,67 +313,11 @@ function ItemRow({
             </option>
           ))}
         </select>
-        <details className="relative shrink-0">
-          <summary
-            className="cursor-pointer list-none rounded-md border border-border px-2 py-1 text-xs [&::-webkit-details-marker]:hidden"
-            aria-label={`More actions for ${item.title}`}
-          >
-            ⋯
-          </summary>
-          <ul
-            role="menu"
-            className="absolute right-0 z-30 mt-1 min-w-[9rem] rounded-md border border-border bg-background p-1 shadow-lg"
-          >
-            <li role="none">
-              <button
-                type="button"
-                role="menuitem"
-                className="w-full rounded-sm px-2 py-1.5 text-left text-xs hover:bg-muted"
-                onClick={onEdit}
-              >
-                Rename
-              </button>
-            </li>
-            <li role="none">
-              <button
-                type="button"
-                role="menuitem"
-                className="w-full rounded-sm px-2 py-1.5 text-left text-xs hover:bg-muted"
-                onClick={onCreateTask}
-              >
-                Create task
-              </button>
-            </li>
-            <li role="none">
-              <button
-                type="button"
-                role="menuitem"
-                className="w-full rounded-sm px-2 py-1.5 text-left text-xs hover:bg-muted"
-                onClick={onToggleLink}
-              >
-                Link task
-              </button>
-            </li>
-            <li role="none">
-              <button
-                type="button"
-                role="menuitem"
-                className="w-full rounded-sm px-2 py-1.5 text-left text-xs text-destructive hover:bg-muted"
-                onClick={onDelete}
-              >
-                Delete
-              </button>
-            </li>
-          </ul>
-        </details>
-      </div>
-
-      <div className="mt-1 flex items-center gap-1 pl-7">
         <Button
           type="button"
           size="sm"
           variant="ghost"
-          className="h-6 px-1.5"
+          className="db-tap px-1.5 md:h-6"
           aria-label={`Move ${item.title} up`}
           disabled={!canMoveUp || pending}
           onClick={onMoveUp}
@@ -363,7 +328,7 @@ function ItemRow({
           type="button"
           size="sm"
           variant="ghost"
-          className="h-6 px-1.5"
+          className="db-tap px-1.5 md:h-6"
           aria-label={`Move ${item.title} down`}
           disabled={!canMoveDown || pending}
           onClick={onMoveDown}
@@ -383,7 +348,7 @@ function ItemRow({
               </span>
               <button
                 type="button"
-                className="shrink-0 underline-offset-2 hover:text-foreground hover:underline"
+                className="db-tap-y shrink-0 px-1 underline-offset-2 hover:text-foreground hover:underline"
                 onClick={() => onUnlink(task)}
               >
                 Unlink
@@ -398,7 +363,7 @@ function ItemRow({
           <Input
             aria-label="Search unlinked tasks"
             placeholder="Search unlinked tasks"
-            className="h-8 text-xs"
+            className="db-tap-y h-8 text-xs"
             value={linkSearch}
             onChange={(event) => onLinkSearch(event.target.value)}
           />
@@ -412,7 +377,7 @@ function ItemRow({
                 <button
                   key={task.id}
                   type="button"
-                  className="block w-full truncate rounded px-2 py-1 text-left text-xs hover:bg-muted"
+                  className="db-tap-y block w-full truncate rounded px-2 py-1 text-left text-xs hover:bg-muted"
                   onClick={() => onLinkTask(task)}
                 >
                   {task.title}

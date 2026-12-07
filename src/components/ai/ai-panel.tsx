@@ -11,6 +11,7 @@ import {
 import type { AiContextDocument, AiTurn, RecordRef, ResolvedScope } from "@/features/ai/types";
 import { ownerClock } from "@/lib/clock";
 import { Button } from "@/components/ui/button";
+import { Portal, useOverlayBehavior } from "@/components/ui/overlay";
 import { useAi } from "./ai-provider";
 
 const ERROR_COPY: Record<string, string> = {
@@ -55,7 +56,37 @@ export function AiPanel() {
   const [narrowOpen, setNarrowOpen] = React.useState(false);
   const [omitPrior, setOmitPrior] = React.useState(false);
   const [online, setOnline] = React.useState(true);
+  const [mobileLayout, setMobileLayout] = React.useState(false);
   const abortRef = React.useRef<AbortController | null>(null);
+  const mobilePanelRef = React.useRef<HTMLDivElement>(null);
+
+  const closePanel = React.useCallback(() => {
+    ai.setOpen(false);
+    ai.returnFocusRef.current?.focus();
+  }, [ai]);
+
+  useOverlayBehavior({
+    active: ai.open && mobileLayout,
+    onClose: closePanel,
+    containerRef: mobilePanelRef,
+  });
+
+  React.useEffect(() => {
+    const query = window.matchMedia("(max-width: 767px)");
+    const update = () => setMobileLayout(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  React.useEffect(() => {
+    if (!ai.open || mobileLayout) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closePanel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ai.open, closePanel, mobileLayout]);
 
   React.useEffect(() => {
     const on = () => setOnline(true);
@@ -347,8 +378,9 @@ export function AiPanel() {
 
   const panel = (
     <div
-      className="flex h-full flex-col bg-card/95 backdrop-blur-md"
+      className="flex h-full min-h-0 flex-col bg-card/95 backdrop-blur-md"
       role="dialog"
+      aria-modal={mobileLayout ? true : undefined}
       aria-label="Dayboard AI"
     >
       <div className="flex items-center justify-between border-b border-border/80 px-4 py-3">
@@ -358,10 +390,7 @@ export function AiPanel() {
         <Button
           type="button"
           variant="ghost"
-          onClick={() => {
-            ai.setOpen(false);
-            ai.returnFocusRef.current?.focus();
-          }}
+          onClick={closePanel}
         >
           Close
         </Button>
@@ -414,7 +443,7 @@ export function AiPanel() {
         ) : (
           <button
             type="button"
-            className="text-xs underline"
+            className="db-tap-y text-xs underline"
             onClick={turnFinanceOn}
           >
             Turn finance on
@@ -428,7 +457,7 @@ export function AiPanel() {
                 key={n}
                 type="button"
                 aria-pressed={chipScope.monthCount === n}
-                className={`rounded-full border px-2 py-0.5 ${
+                className={`db-tap inline-flex items-center justify-center rounded-full border px-2 py-0.5 ${
                   chipScope.monthCount === n
                     ? "border-primary/50 bg-accent text-accent-foreground"
                     : "border-border/80 bg-muted/60"
@@ -448,7 +477,7 @@ export function AiPanel() {
         <p className="px-4 text-sm">Available online.</p>
       ) : null}
 
-      <section className="flex-1 overflow-y-auto px-4 py-2 text-sm" aria-label="Preview">
+      <section className="db-overlay-scroll min-h-0 flex-1 overflow-y-auto px-4 py-2 text-sm" aria-label="Preview">
         <h3 className="font-medium">Preview</h3>
         {loadingPreview ? (
           <p className="text-muted-foreground" role="status">
@@ -510,7 +539,7 @@ export function AiPanel() {
         ) : null}
       </section>
 
-      <div className="border-t border-border/80 bg-background/60 p-4 backdrop-blur-sm">
+      <div className="shrink-0 border-t border-border/80 bg-background/60 p-4 backdrop-blur-sm">
         <label className="sr-only" htmlFor="ai-draft">
           Draft message
         </label>
@@ -550,8 +579,10 @@ export function AiPanel() {
 
       {narrowOpen ? (
         <CacheNarrowDialog
-          omitPrior={omitPrior}
-          onOmit={() => setOmitPrior(true)}
+          onContinue={() => {
+            setOmitPrior(true);
+            setNarrowOpen(false);
+          }}
           onNewChat={() => {
             ai.resetChat();
             setNarrowOpen(false);
@@ -564,13 +595,27 @@ export function AiPanel() {
 
   return (
     <>
-      <MotionDesktop aside={panel} />
-      <div
-        className="fixed inset-x-0 bottom-14 z-50 max-h-[75vh] rounded-t-2xl border border-border/80 bg-card/95 shadow-premium backdrop-blur-xl md:hidden"
-        style={{ animation: "db-sheet-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) both" }}
-      >
-        {panel}
-      </div>
+      {mobileLayout ? null : <MotionDesktop aside={panel} />}
+      <Portal>
+        {mobileLayout ? (
+          <div className="md:hidden">
+            <button
+              type="button"
+              className="fixed inset-0 z-[70] bg-foreground/20 backdrop-blur-[2px]"
+              aria-label="Close Dayboard AI"
+              onClick={closePanel}
+            />
+            <div
+              ref={mobilePanelRef}
+              tabIndex={-1}
+              className="db-overlay-scroll fixed inset-x-0 bottom-[calc(var(--db-tabbar-height)+env(safe-area-inset-bottom))] top-[env(safe-area-inset-top)] z-[80] flex min-h-0 flex-col overflow-hidden rounded-t-2xl border border-border/80 bg-card/95 shadow-premium outline-none backdrop-blur-xl"
+              style={{ animation: "db-sheet-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) both" }}
+            >
+              {panel}
+            </div>
+          </div>
+        ) : null}
+      </Portal>
     </>
   );
 }
@@ -606,10 +651,15 @@ function Chip({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors ${warn ? "border-primary/50 bg-accent text-accent-foreground" : "border-border/80 bg-muted/80"}`}
+      className={`db-tap-y inline-flex items-center gap-1 rounded-full border py-0.5 pl-2.5 pr-1 text-xs transition-colors ${warn ? "border-primary/50 bg-accent text-accent-foreground" : "border-border/80 bg-muted/80"}`}
     >
       {label}
-      <button type="button" className="underline" onClick={onRemove} aria-label={`Remove ${label}`}>
+      <button
+        type="button"
+        className="db-tap inline-flex items-center justify-center rounded-full text-base underline md:text-xs"
+        onClick={onRemove}
+        aria-label={`Remove ${label}`}
+      >
         ×
       </button>
     </span>
@@ -747,12 +797,10 @@ function StarterPrompts({
 }
 
 function CacheNarrowDialog({
-  omitPrior,
-  onOmit,
+  onContinue,
   onNewChat,
 }: {
-  omitPrior: boolean;
-  onOmit: () => void;
+  onContinue: () => void;
   onNewChat: () => void;
 }) {
   return (
@@ -769,20 +817,12 @@ function CacheNarrowDialog({
           Earlier messages were sent with broader data. Dayboard will not send
           those messages with the new scope.
         </p>
-        <label className="mt-3 flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={omitPrior}
-            onChange={() => onOmit()}
-          />
-          Do not resend earlier messages
-        </label>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button type="button" onClick={onNewChat}>
             New chat
           </Button>
-          <Button type="button" variant="outline">
-            Keep on screen
+          <Button type="button" variant="outline" onClick={onContinue}>
+            Continue without earlier messages
           </Button>
         </div>
       </div>

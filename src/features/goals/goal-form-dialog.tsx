@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { SurfaceCard } from "@/components/ui/page-chrome";
+import { Portal, useOverlayBehavior } from "@/components/ui/overlay";
 import {
   CUSTOM_FIELD_TYPES,
   GOAL_TYPE_META,
@@ -39,24 +40,20 @@ export function GoalFormDialog({
   const [form, setForm] = React.useState<GoalFormValues>(() => blankGoalForm());
   const [localError, setLocalError] = React.useState<string | null>(null);
   const titleRef = React.useRef<HTMLInputElement>(null);
-  const onCloseRef = React.useRef(onClose);
-  const savingRef = React.useRef(saving);
-  onCloseRef.current = onClose;
-  savingRef.current = saving;
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+
+  useOverlayBehavior({
+    active: open,
+    onClose: () => {
+      if (!saving) onClose();
+    },
+    containerRef: dialogRef,
+  });
 
   React.useEffect(() => {
     if (!open) return;
     setForm(initial ? { ...initial, customFields: [...initial.customFields] } : blankGoalForm());
     setLocalError(null);
-    const timer = window.setTimeout(() => titleRef.current?.focus(), 0);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !savingRef.current) onCloseRef.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("keydown", onKey);
-    };
   }, [open, initial]);
 
   if (!open) return null;
@@ -118,18 +115,21 @@ export function GoalFormDialog({
   const isMeasured = form.goalType === "learning" || form.goalType === "health";
 
   return (
+    <Portal>
     <div
       role="presentation"
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-background/70 p-4 py-8 backdrop-blur-sm"
+      className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-background/70 p-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(2rem,env(safe-area-inset-top))] backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !saving) onClose();
       }}
     >
       <SurfaceCard
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="goal-form-title"
-        className="w-full max-w-2xl shadow-premium"
+        tabIndex={-1}
+        className="db-overlay-scroll max-h-[calc(100dvh-4rem)] w-full max-w-2xl overflow-y-auto shadow-premium outline-none"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -467,7 +467,7 @@ export function GoalFormDialog({
             </p>
           ) : null}
 
-          <div className="flex justify-end gap-2">
+          <div className="sticky bottom-0 -mx-4 flex justify-end gap-2 border-t border-border/70 bg-card/95 px-4 py-3 backdrop-blur-sm">
             <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>
               Cancel
             </Button>
@@ -478,5 +478,6 @@ export function GoalFormDialog({
         </form>
       </SurfaceCard>
     </div>
+    </Portal>
   );
 }

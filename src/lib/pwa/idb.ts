@@ -36,12 +36,34 @@ async function withStore<T>(
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, mode);
     const store = tx.objectStore(storeName);
-    Promise.resolve(fn(store))
+    const close = () => db.close();
+    let request: IDBRequest<T> | Promise<T>;
+    try {
+      request = fn(store);
+    } catch (error) {
+      close();
+      reject(error);
+      return;
+    }
+    Promise.resolve(request)
       .then((result) => {
-        tx.oncomplete = () => resolve(result as T);
-        tx.onerror = () => reject(tx.error);
+        tx.oncomplete = () => {
+          close();
+          resolve(result as T);
+        };
+        tx.onerror = () => {
+          close();
+          reject(tx.error);
+        };
+        tx.onabort = () => {
+          close();
+          reject(tx.error);
+        };
       })
-      .catch(reject);
+      .catch((error) => {
+        close();
+        reject(error);
+      });
   });
 }
 
@@ -62,9 +84,13 @@ export async function listOutboxJobs(userId: string): Promise<OutboxJob[]> {
       const jobs = (req.result as OutboxJob[]).sort((a, b) =>
         a.createdAt.localeCompare(b.createdAt),
       );
+      db.close();
       resolve(jobs);
     };
-    req.onerror = () => reject(req.error);
+    req.onerror = () => {
+      db.close();
+      reject(req.error);
+    };
   });
 }
 
@@ -103,8 +129,15 @@ export async function getReceipt(
   return new Promise((resolve, reject) => {
     const tx = db.transaction("receipts", "readonly");
     const req = tx.objectStore("receipts").get(idempotencyKey);
-    req.onsuccess = () => resolve((req.result as MutationReceiptLocal) ?? null);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const result = (req.result as MutationReceiptLocal) ?? null;
+      db.close();
+      resolve(result);
+    };
+    req.onerror = () => {
+      db.close();
+      reject(req.error);
+    };
   });
 }
 
@@ -129,9 +162,13 @@ export async function listRecords(
     const req = tx.objectStore("records").getAll();
     req.onsuccess = () => {
       const all = req.result as CachedRecord[];
+      db.close();
       resolve(all.filter((r) => r.table === table));
     };
-    req.onerror = () => reject(req.error);
+    req.onerror = () => {
+      db.close();
+      reject(req.error);
+    };
   });
 }
 
@@ -143,6 +180,7 @@ export async function latestRecordSyncAt(userId: string): Promise<string | null>
     req.onsuccess = () => {
       const all = req.result as CachedRecord[];
       if (all.length === 0) {
+        db.close();
         resolve(null);
         return;
       }
@@ -150,9 +188,13 @@ export async function latestRecordSyncAt(userId: string): Promise<string | null>
         .map((r) => r.storedAt)
         .sort()
         .at(-1);
+      db.close();
       resolve(latest ?? null);
     };
-    req.onerror = () => reject(req.error);
+    req.onerror = () => {
+      db.close();
+      reject(req.error);
+    };
   });
 }
 

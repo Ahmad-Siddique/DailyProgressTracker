@@ -45,6 +45,7 @@ import {
 } from "@/features/board/selectors";
 import type { TaskRow as DbTask } from "@/types/database";
 import { Button } from "@/components/ui/button";
+import { Menu } from "@/components/ui/menu";
 import {
   EmptyState,
   LoadingPulse,
@@ -113,8 +114,7 @@ function TaskCard({
       ref={setNodeRef}
       style={style}
       className={cn(
-        "db-surface relative z-0 p-3",
-        "has-[details[open]]:z-50",
+        "db-surface relative p-3",
         isDragging && "opacity-40",
         pending && "opacity-90",
       )}
@@ -159,37 +159,17 @@ function TaskCard({
             <p className="mt-1 text-xs text-muted-foreground">Waiting to save</p>
           ) : null}
         </button>
-        <details
-          className="relative z-50 shrink-0 pointer-events-auto"
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <summary
-            className="cursor-pointer list-none rounded-md border border-border px-2 py-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={`Move ${task.title}`}
-          >
-            Move
-          </summary>
-          <ul
-            role="menu"
-            className="absolute right-0 z-[60] mt-1 min-w-[9rem] rounded-md border border-border bg-background p-1 shadow-lg"
-          >
-            {BOARD_COLUMNS.filter((c) => c.id !== task.status).map((col) => (
-              <li key={col.id} role="none">
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="w-full rounded-sm px-2 py-1.5 text-left text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onMove(col.id);
-                  }}
-                >
-                  {col.label}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </details>
+        <Menu
+          label={`Move ${task.title}`}
+          trigger="Move"
+          buttonClassName="shrink-0"
+          items={BOARD_COLUMNS.filter((c) => c.id !== task.status).map(
+            (col) => ({
+              label: col.label,
+              onSelect: () => onMove(col.id),
+            }),
+          )}
+        />
       </div>
       {goalLabel ? (
         <Link
@@ -540,13 +520,22 @@ export function BoardView() {
       const position = positionForColumnDrop(columnTasks, taskId);
       const snapshot = rows.map((t) => ({ ...t }));
       const prevDb = { ...db };
+      const completedAt =
+        toStatus === "done" ? new Date().toISOString() : null;
 
       patchDisplayedTasks((list) =>
         list.map((t) =>
-          t.id === taskId ? { ...t, status: toStatus, position } : t,
+          t.id === taskId
+            ? { ...t, status: toStatus, position, completedAt }
+            : t,
         ),
       );
-        upsertDb(taskId, { ...db, status: toStatus, position });
+      upsertDb(taskId, {
+        ...db,
+        status: toStatus,
+        position,
+        completed_at: completedAt,
+      });
       setStatusMsg(`Moved to ${STATUS_LABEL[toStatus]}.`);
 
       return { taskId, toStatus, position, snapshot, prevDb };
@@ -747,13 +736,21 @@ export function BoardView() {
 
     const columnTasks = rows.filter((t) => t.status === toStatus);
     const position = positionForColumnDrop(columnTasks, taskId);
+    const completedAt = toStatus === "done" ? new Date().toISOString() : null;
 
     patchDisplayedTasks((list) =>
       list.map((t) =>
-        t.id === taskId ? { ...t, status: toStatus, position } : t,
+        t.id === taskId
+          ? { ...t, status: toStatus, position, completedAt }
+          : t,
       ),
     );
-    upsertDb(taskId, { ...db, status: toStatus, position });
+    upsertDb(taskId, {
+      ...db,
+      status: toStatus,
+      position,
+      completed_at: completedAt,
+    });
   }
 
   function onDragStart(event: DragStartEvent) {

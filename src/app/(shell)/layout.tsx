@@ -39,7 +39,7 @@ export default async function ShellLayout({
       <RegisterServiceWorker />
       <SessionCacheGuard />
       <ReminderInbox enabled={remindersEnabled} />
-      <div className="flex min-h-screen w-full flex-col md:flex-row">
+      <div id="app-shell" className="flex min-h-screen w-full flex-col md:flex-row">
         <DesktopSidebar />
         <AiShell>{children}</AiShell>
         <MobileTabBar />
