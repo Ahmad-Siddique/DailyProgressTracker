@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signInOwner } from "./helpers/auth";
+import { deleteGoalsByTitles } from "./helpers/test-data";
 
 const skip =
   process.env.PHASE6_E2E_SKIP === "1" || process.env.SUPABASE_SKIP === "1";
@@ -79,6 +80,7 @@ test.describe("Phase 6 typed goals", () => {
       expect(pageErrors).toEqual([]);
     } finally {
       if (created) await cleanupGoal(page, goalTitle);
+      await deleteGoalsByTitles([goalTitle]);
     }
   });
 
@@ -123,6 +125,7 @@ test.describe("Phase 6 typed goals", () => {
       expect(pageErrors).toEqual([]);
     } finally {
       if (created) await cleanupGoal(page, goalTitle);
+      await deleteGoalsByTitles([goalTitle]);
     }
   });
 });

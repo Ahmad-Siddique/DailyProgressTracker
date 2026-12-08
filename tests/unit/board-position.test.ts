@@ -13,6 +13,7 @@ const row = (partial: Partial<TaskRow> & Pick<TaskRow, "id" | "position">): Task
   notes: null,
   status: "todo",
   priority: null,
+  mandatory: false,
   localDate: null,
   startTime: null,
   endTime: null,

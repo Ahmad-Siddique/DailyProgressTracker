@@ -7,6 +7,7 @@ export type TaskRow = {
   notes: string | null;
   status: TaskStatus;
   priority: TaskPriority | null;
+  mandatory: boolean;
   localDate: string | null;
   startTime: string | null;
   endTime: string | null;

@@ -30,6 +30,8 @@ export interface Database {
           reminders_enabled: boolean;
           hide_amounts_on_lock_screen: boolean;
           saved_chats_enabled: boolean;
+          fine_mandatory_minor: number;
+          fine_other_minor: number;
           version: number;
           created_at: string;
           updated_at: string;
@@ -44,6 +46,8 @@ export interface Database {
           reminders_enabled?: boolean;
           hide_amounts_on_lock_screen?: boolean;
           saved_chats_enabled?: boolean;
+          fine_mandatory_minor?: number;
+          fine_other_minor?: number;
           version?: number;
           created_at?: string;
           updated_at?: string;
@@ -58,6 +62,8 @@ export interface Database {
           reminders_enabled?: boolean;
           hide_amounts_on_lock_screen?: boolean;
           saved_chats_enabled?: boolean;
+          fine_mandatory_minor?: number;
+          fine_other_minor?: number;
           version?: number;
           created_at?: string;
           updated_at?: string;
@@ -254,6 +260,7 @@ export interface Database {
           notes: string | null;
           status: TaskStatus;
           priority: TaskPriority;
+          mandatory: boolean;
           local_date: string | null;
           start_time: string | null;
           end_time: string | null;
@@ -275,6 +282,7 @@ export interface Database {
           notes?: string | null;
           status?: TaskStatus;
           priority?: TaskPriority;
+          mandatory?: boolean;
           local_date?: string | null;
           start_time?: string | null;
           end_time?: string | null;

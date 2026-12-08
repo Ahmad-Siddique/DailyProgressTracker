@@ -15,6 +15,6 @@ const chunks = files.map((f) => {
 
 fs.writeFileSync(
   out,
-  `-- Run once in Supabase SQL Editor if pnpm db:push:cloud is unavailable.\n-- Files: ${files.length}\n\n${chunks.join("\n\n")}\n`,
+  `-- Run once in Supabase SQL Editor if pnpm db:push:cloud is unavailable.\n-- Files: ${files.length}\n\n${chunks.join("\n\n").trimEnd()}\n`,
 );
 console.log(`Wrote ${out} (${files.length} migrations)`);

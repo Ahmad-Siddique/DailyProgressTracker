@@ -14,6 +14,8 @@ export type ProfileUpdate = Partial<
     | "reminders_enabled"
     | "hide_amounts_on_lock_screen"
     | "saved_chats_enabled"
+    | "fine_mandatory_minor"
+    | "fine_other_minor"
   >
 >;
 

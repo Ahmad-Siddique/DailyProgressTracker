@@ -9,6 +9,7 @@ export type BoardDaySnapshotItem = {
   title: string;
   status: TaskStatus;
   notes: string | null;
+  mandatory: boolean;
   localDate: string | null;
   completedAt: string | null;
 };
@@ -28,6 +29,7 @@ function rowToSnapshotItem(t: TaskRow): BoardDaySnapshotItem {
     title: t.title,
     status: t.status,
     notes: t.notes,
+    mandatory: t.mandatory,
     localDate: t.localDate,
     completedAt: t.completedAt,
   };
@@ -41,18 +43,45 @@ export function buildSnapshotFromTasks(
   return tasksForDaySnapshot(tasks, localDate, timezone).map(rowToSnapshotItem);
 }
 
+function normalizeSnapshot(value: unknown): BoardDaySnapshotItem[] {
+  if (!Array.isArray(value)) return [];
+  return (value as BoardDaySnapshotItem[]).map((item) => ({
+    ...item,
+    // Older records were written before the flag existed.
+    mandatory: item.mandatory === true,
+  }));
+}
+
 function mapRow(row: Record<string, unknown>): BoardDaySubmission {
-  const snapshot = row.snapshot;
   return {
     id: String(row.id),
     localDate: String(row.local_date),
     situation: row.situation != null ? String(row.situation) : null,
-    snapshot: Array.isArray(snapshot)
-      ? (snapshot as BoardDaySnapshotItem[])
-      : [],
+    snapshot: normalizeSnapshot(row.snapshot),
     submittedAt: String(row.submitted_at),
     version: Number(row.version),
   };
+}
+
+export type BoardDayFineRecord = {
+  localDate: string;
+  snapshot: BoardDaySnapshotItem[];
+};
+
+export async function fetchBoardDayRecords(
+  supabase: Supabase,
+  limit = 1000,
+): Promise<BoardDayFineRecord[]> {
+  const { data, error } = await supabase
+    .from("board_day_submissions")
+    .select("local_date, snapshot")
+    .order("local_date", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []).map((row) => ({
+    localDate: String((row as { local_date: string }).local_date),
+    snapshot: normalizeSnapshot((row as { snapshot: unknown }).snapshot),
+  }));
 }
 
 export async function fetchBoardDaySubmission(

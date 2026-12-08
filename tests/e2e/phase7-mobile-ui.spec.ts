@@ -2,6 +2,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { signInOwner } from "./helpers/auth";
+import {
+  deleteGoalsByTitles,
+  deleteTasksByTitles,
+} from "./helpers/test-data";
+
+const createdTaskTitles: string[] = [];
+const createdGoalTitles: string[] = [];
 
 const skip =
   process.env.PHASE7_E2E_SKIP === "1" || process.env.SUPABASE_SKIP === "1";
@@ -35,6 +42,11 @@ async function expectTouchTarget(locator: Locator) {
 test.describe("Phase 7 mobile UI", () => {
   test.describe.configure({ timeout: 90_000 });
   test.skip(skip, "Supabase owner required");
+
+  test.afterEach(async () => {
+    await deleteTasksByTitles(createdTaskTitles.splice(0));
+    await deleteGoalsByTitles(createdGoalTitles.splice(0));
+  });
 
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
@@ -188,10 +200,10 @@ test.describe("Phase 7 mobile UI", () => {
     await expect(panel).toBeHidden();
   });
 
-  test("AI scope chips and range buttons are tappable on a phone", async ({
+  test("AI scope chips and range buttons are tappable at 320px", async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 360, height: 640 });
+    await page.setViewportSize({ width: 320, height: 640 });
     await page.goto("/money");
     await page.getByRole("button", { name: "Ask AI", exact: true }).click();
     const panel = page.getByRole("dialog", { name: "Dayboard AI" });
@@ -199,12 +211,24 @@ test.describe("Phase 7 mobile UI", () => {
 
     // "Ask AI" on Money starts with finance already in scope, so the chip and
     // the range buttons are on screen.
-    await expectTouchTarget(
-      panel.getByRole("button", { name: /^Remove Finance/ }),
-    );
-    await expectTouchTarget(
-      panel.getByRole("button", { name: "3 mo", exact: true }),
-    );
+    const removeFinance = panel.getByRole("button", {
+      name: /^Remove Finance/,
+    });
+    await expectTouchTarget(removeFinance);
+    await expectInsideViewport(page, removeFinance);
+    const threeMonths = panel.getByRole("button", {
+      name: "3 mo",
+      exact: true,
+    });
+    await expectTouchTarget(threeMonths);
+    await expectInsideViewport(page, threeMonths);
+    await threeMonths.click();
+    const financeChip = panel
+      .locator("span")
+      .filter({ hasText: /^Finance ·/ })
+      .last();
+    await expect(financeChip).toBeVisible();
+    await expectInsideViewport(page, financeChip);
     await noPageOverflow(page);
 
     await page.keyboard.press("Escape");
@@ -255,6 +279,7 @@ test.describe("Phase 7 mobile UI", () => {
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const title = `Mobile menu ${Date.now()}`;
+    createdTaskTitles.push(title);
     await page.goto("/today");
     await page.getByRole("button", { name: "Quick Add" }).click();
     const quickAdd = page.getByRole("dialog", { name: "Quick Add" });
@@ -293,12 +318,13 @@ test.describe("Phase 7 mobile UI", () => {
     await expect(edit).toBeHidden({ timeout: 20_000 });
   });
 
-  test("goal item controls are tappable and its menu is portaled", async ({
+  test("goal item controls fit at 320px and its menu is portaled", async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 360, height: 640 });
+    await page.setViewportSize({ width: 320, height: 640 });
     const goalTitle = `Mobile checklist ${Date.now()}`;
-    const itemTitle = "Frame";
+    createdGoalTitles.push(goalTitle);
+    const itemTitle = "Frame a deliberately long checklist item title";
     let created = false;
 
     try {
@@ -326,7 +352,11 @@ test.describe("Phase 7 mobile UI", () => {
       ]) {
         await control.scrollIntoViewIfNeeded();
         await expectTouchTarget(control);
+        await expectInsideViewport(page, control);
       }
+      const itemTitleButton = page.getByTitle("Rename").filter({ hasText: itemTitle });
+      await itemTitleButton.scrollIntoViewIfNeeded();
+      await expectInsideViewport(page, itemTitleButton);
       await noPageOverflow(page);
 
       const more = page.getByRole("button", {

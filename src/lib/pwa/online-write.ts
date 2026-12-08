@@ -75,6 +75,7 @@ export async function onlineTaskCreate(
     startTime?: string | null;
     endTime?: string | null;
     status?: string;
+    mandatory?: boolean;
     create: () => Promise<
       | { ok: true; task: Record<string, unknown> }
       | { ok: false; error: string }
@@ -105,6 +106,7 @@ export async function onlineTaskCreate(
       startTime: input.startTime ?? null,
       endTime: input.endTime ?? null,
       status: input.status ?? "backlog",
+      mandatory: input.mandatory ?? false,
     },
     optimisticRecord: {
       recordKey: recordKey("tasks", id),
@@ -117,6 +119,7 @@ export async function onlineTaskCreate(
         local_date: input.localDate ?? null,
         start_time: input.startTime ?? null,
         end_time: input.endTime ?? null,
+        mandatory: input.mandatory ?? false,
         position: "m",
         version: 1,
         pending: true,

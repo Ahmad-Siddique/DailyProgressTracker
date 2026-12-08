@@ -1,11 +1,17 @@
 /**
  * Push supabase/migrations to cloud Postgres (no Supabase CLI login required).
  * Requires SUPABASE_DB_PASSWORD in .env.local (Dashboard → Project Settings → Database).
+ * For IPv6-only direct hosts, set SUPABASE_DB_HOST/USER to the IPv4 session pooler.
+ * Pooler connections use Supabase's public CA, downloaded and cached automatically.
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import pg from "pg";
+import pg, { type ClientConfig } from "pg";
 import "../tests/load-env";
+
+const SUPABASE_CA_URL =
+  "https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt";
 
 function projectRefFromUrl(url: string): string {
   const host = new URL(url).hostname;
@@ -14,9 +20,38 @@ function projectRefFromUrl(url: string): string {
   return ref;
 }
 
-function dbUrl(): string {
+/** Supabase's pooler uses a private root CA; cache the public certificate. */
+async function sslCa(host: string): Promise<string | null> {
+  const explicit = process.env.SUPABASE_DB_CA?.trim();
+  if (explicit) return fs.readFileSync(path.resolve(explicit), "utf8");
+  if (!host.endsWith(".pooler.supabase.com")) return null;
+
+  const cached = path.join(os.tmpdir(), "dayboard-supabase-prod-ca-2021.crt");
+  if (fs.existsSync(cached)) return fs.readFileSync(cached, "utf8");
+
+  console.log("fetching Supabase CA…");
+  const response = await fetch(SUPABASE_CA_URL);
+  if (!response.ok) {
+    throw new Error(
+      `Could not download Supabase CA (${response.status}); set SUPABASE_DB_CA.`,
+    );
+  }
+  const pem = await response.text();
+  if (!pem.includes("BEGIN CERTIFICATE")) {
+    throw new Error("Supabase CA download was not a PEM certificate; set SUPABASE_DB_CA.");
+  }
+  fs.writeFileSync(cached, pem);
+  return pem;
+}
+
+async function dbConfig(): Promise<ClientConfig> {
   const explicit = process.env.SUPABASE_DB_URL?.trim();
-  if (explicit && !/password|paste/i.test(explicit)) return explicit;
+  if (explicit && !/password|paste/i.test(explicit)) {
+    const ca = await sslCa(new URL(explicit).hostname);
+    return ca
+      ? { connectionString: explicit, ssl: { ca, rejectUnauthorized: true } }
+      : { connectionString: explicit };
+  }
 
   const password =
     process.env.SUPABASE_DB_PASSWORD?.trim() ||
@@ -34,10 +69,21 @@ function dbUrl(): string {
 
   const host =
     process.env.SUPABASE_DB_HOST?.trim() ?? `db.${ref}.supabase.co`;
-  const port = process.env.SUPABASE_DB_PORT ?? "5432";
+  const port = Number(process.env.SUPABASE_DB_PORT ?? "5432");
+  if (!Number.isInteger(port) || port <= 0) {
+    throw new Error("SUPABASE_DB_PORT must be a positive integer");
+  }
   const user = process.env.SUPABASE_DB_USER?.trim() ?? "postgres";
-  const enc = encodeURIComponent(password);
-  return `postgresql://${user}:${enc}@${host}:${port}/postgres?sslmode=require`;
+  const ca = await sslCa(host);
+
+  return {
+    host,
+    port,
+    user,
+    password,
+    database: "postgres",
+    ssl: ca ? { ca, rejectUnauthorized: true } : true,
+  };
 }
 
 function migrationFiles(): string[] {
@@ -68,7 +114,7 @@ async function appliedVersions(client: pg.Client): Promise<Set<string>> {
 }
 
 async function main(): Promise<void> {
-  const client = new pg.Client({ connectionString: dbUrl() });
+  const client = new pg.Client(await dbConfig());
   await client.connect();
   try {
     await ensureHistory(client);

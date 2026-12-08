@@ -32,18 +32,68 @@ async function expectTouchTarget(locator: Locator) {
 
 /** iOS zooms the page when a focused field renders below 16px. */
 async function expectNoInputZoom(locator: Locator) {
-  const fontSize = await locator.evaluate(
-    (el) => Number.parseFloat(getComputedStyle(el).fontSize),
+  const fontSize = await locator.evaluate((el) =>
+    Number.parseFloat(getComputedStyle(el).fontSize),
   );
   expect(fontSize).toBeGreaterThanOrEqual(16);
 }
 
+async function clearWorkerState(page: Page) {
+  await page
+    .evaluate(async () => {
+      if ("serviceWorker" in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((reg) => reg.unregister()));
+      }
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter((key) => key.startsWith("dayboard-"))
+          .map((key) => caches.delete(key)),
+      );
+    })
+    .catch(() => undefined);
+}
+
+function pngSize(body: Buffer): string {
+  return `${body.readUInt32BE(16)}x${body.readUInt32BE(20)}`;
+}
+
 test.describe("Phase 6 PWA mobile shell", () => {
-  test.describe.configure({ timeout: 90_000 });
+  test.describe.configure({ timeout: 120_000 });
   test.skip(skip, "Supabase owner required");
 
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
+  });
+
+  test("manifest icons resolve at their declared sizes", async ({ request }) => {
+    const manifestResponse = await request.get("/manifest.webmanifest");
+    expect(manifestResponse.ok()).toBeTruthy();
+    const manifest = (await manifestResponse.json()) as {
+      icons?: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
+    };
+    const icons = manifest.icons ?? [];
+    expect(icons.length).toBeGreaterThan(0);
+    expect(icons.some((icon) => icon.purpose?.includes("maskable"))).toBe(true);
+
+    for (const icon of icons) {
+      const response = await request.get(icon.src);
+      expect(response.ok(), icon.src).toBeTruthy();
+      expect(response.headers()["content-type"] ?? "").toContain("image/");
+      if (icon.type === "image/png") {
+        expect(pngSize(await response.body()), icon.src).toBe(icon.sizes);
+      }
+    }
+
+    const loginHtml = await (await request.get("/login")).text();
+    expect(loginHtml).toMatch(/rel="manifest"/i);
+    const appleTag = loginHtml.match(/<link[^>]*rel="apple-touch-icon"[^>]*>/i)?.[0];
+    const appleHref = appleTag?.match(/href="([^"]+)"/)?.[1];
+    expect(appleHref, "apple-touch-icon link").toBeTruthy();
+    const appleResponse = await request.get(appleHref!);
+    expect(appleResponse.ok()).toBeTruthy();
+    expect(pngSize(await appleResponse.body())).toBe("180x180");
   });
 
   test("update banner fits a 360px screen with tappable actions", async ({
@@ -80,6 +130,62 @@ test.describe("Phase 6 PWA mobile shell", () => {
 
     await banner.getByRole("button", { name: "Later" }).click();
     await expect(banner).toBeHidden();
+  });
+
+  test("a cached page still renders offline after the worker primes it", async ({
+    page,
+    context,
+  }) => {
+    await signInOwner(page);
+
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    // The first load registers the worker; reload so the navigation request is
+    // served through it and the shell cache can be populated.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect
+      .poll(
+        () => page.evaluate(() => Boolean(navigator.serviceWorker.controller)),
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+
+    await page.goto("/board");
+    await expect(page.getByRole("heading", { name: "Board" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const keys = await caches.keys();
+            const shell = keys.find((key) => key.startsWith("dayboard-shell-"));
+            if (!shell) return false;
+            const cache = await caches.open(shell);
+            return Boolean(await cache.match("/board"));
+          }),
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+
+    await context.setOffline(true);
+    try {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(page).toHaveURL(/\/board$/);
+      await expect(page.getByRole("heading", { name: "Board" })).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(page.getByTestId("offline-banner")).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(page.getByRole("link", { name: "Today" }).first()).toBeVisible();
+      await expect(page.getByText("You’re offline")).toHaveCount(0);
+      await noPageOverflow(page);
+    } finally {
+      await context.setOffline(false);
+      await clearWorkerState(page);
+    }
   });
 
   test("offline banner stays readable and inside the viewport", async ({
@@ -120,9 +226,7 @@ test.describe("Phase 6 PWA mobile shell", () => {
     await expectInsideViewport(page, add);
     await expectTouchTarget(add);
 
-    const remove = page
-      .getByRole("button", { name: /^Archive / })
-      .first();
+    const remove = page.getByRole("button", { name: /^Archive / }).first();
     if (await remove.isVisible().catch(() => false)) {
       await expectTouchTarget(remove);
     }

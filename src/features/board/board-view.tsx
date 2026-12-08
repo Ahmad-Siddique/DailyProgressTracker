@@ -155,6 +155,11 @@ function TaskCard({
               {task.startTime ? ` · ${task.startTime.slice(0, 5)}` : ""}
             </p>
           ) : null}
+          {task.mandatory ? (
+            <span className="mt-1 inline-flex rounded-full border border-primary/40 bg-accent px-2 py-0.5 text-[0.65rem] font-medium text-accent-foreground">
+              Mandatory
+            </span>
+          ) : null}
           {pending ? (
             <p className="mt-1 text-xs text-muted-foreground">Waiting to save</p>
           ) : null}
@@ -264,6 +269,7 @@ export function BoardView() {
     title: string;
     description: string;
     goalItemId: string | null;
+    mandatory: boolean;
   } | null>(null);
   const [goalFilter, setGoalFilter] = React.useState<string>("all");
   const [editSaving, setEditSaving] = React.useState(false);
@@ -633,6 +639,7 @@ export function BoardView() {
       title: task.title,
       description: task.notes ?? "",
       goalItemId: dbById.current.get(taskId)?.goal_item_id ?? null,
+      mandatory: dbById.current.get(taskId)?.mandatory === true,
     });
   }
 
@@ -644,7 +651,7 @@ export function BoardView() {
 
   async function saveTaskEdit() {
     if (!editDraft) return;
-    const { taskId, title, description, goalItemId } = editDraft;
+    const { taskId, title, description, goalItemId, mandatory } = editDraft;
     const trimmedTitle = title.trim();
     if (!trimmedTitle) return;
 
@@ -660,16 +667,19 @@ export function BoardView() {
 
     patchDisplayedTasks((rows) =>
       rows.map((t) =>
-        t.id === taskId ? { ...t, title: trimmedTitle, notes } : t,
+        t.id === taskId
+          ? { ...t, title: trimmedTitle, notes, mandatory }
+          : t,
       ),
     );
-    upsertDb(taskId, { ...db, title: trimmedTitle, notes });
+    upsertDb(taskId, { ...db, title: trimmedTitle, notes, mandatory });
 
     const supabase = createClient();
     const result = await updateTaskDetails(supabase, prevDb, {
       title: trimmedTitle,
       notes,
       goalItemId,
+      ...(mandatory !== (prevDb.mandatory === true) ? { mandatory } : {}),
     });
 
     setEditSaving(false);
@@ -1050,6 +1060,7 @@ export function BoardView() {
         description={editDraft?.description ?? ""}
         goals={goalOptions}
         goalItemId={editDraft?.goalItemId ?? null}
+        mandatory={editDraft?.mandatory ?? false}
         saving={editSaving}
         error={editError}
         onTitleChange={(value) =>
@@ -1060,6 +1071,9 @@ export function BoardView() {
         }
         onGoalItemChange={(value) =>
           setEditDraft((d) => (d ? { ...d, goalItemId: value } : d))
+        }
+        onMandatoryChange={(value) =>
+          setEditDraft((d) => (d ? { ...d, mandatory: value } : d))
         }
         onClose={closeTaskEdit}
         onSave={() => void saveTaskEdit()}

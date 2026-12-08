@@ -12,6 +12,7 @@ export function mapTaskRow(row: DbTask): TaskRow {
     notes: row.notes,
     status: row.status,
     priority: row.priority,
+    mandatory: row.mandatory === true,
     localDate: row.local_date,
     startTime: row.start_time,
     endTime: row.end_time,
@@ -37,6 +38,7 @@ export type CreateTaskInput = {
   endTime?: string | null;
   goalItemId?: string | null;
   status?: TaskStatus;
+  mandatory?: boolean;
 };
 
 export async function createTask(
@@ -73,6 +75,7 @@ export async function createTask(
     start_time: input.startTime ?? null,
     end_time: input.endTime ?? null,
     goal_item_id: input.goalItemId ?? null,
+    ...(input.mandatory ? { mandatory: true } : {}),
     position: nextPos,
     version: 1,
   };
@@ -165,7 +168,12 @@ export async function moveTask(
 export async function updateTaskDetails(
   supabase: BrowserSupabase,
   task: DbTask,
-  input: { title: string; notes: string | null; goalItemId?: string | null },
+  input: {
+    title: string;
+    notes: string | null;
+    goalItemId?: string | null;
+    mandatory?: boolean;
+  },
 ): Promise<{ ok: true; task: DbTask } | { ok: false; error: string }> {
   const title = input.title.trim();
   if (!title) return { ok: false, error: "Title is required." };
@@ -179,6 +187,7 @@ export async function updateTaskDetails(
       ...(input.goalItemId !== undefined
         ? { goal_item_id: input.goalItemId }
         : {}),
+      ...(input.mandatory !== undefined ? { mandatory: input.mandatory } : {}),
       version: task.version + 1,
     })
     .eq("id", task.id)

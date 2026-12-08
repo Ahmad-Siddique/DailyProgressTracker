@@ -1,5 +1,5 @@
 -- Run once in Supabase SQL Editor if pnpm db:push:cloud is unavailable.
--- Files: 10
+-- Files: 12
 
 -- ## 20260101000000_phase1.sql
 -- Phase 1: single-owner auth, profiles, mutation_receipts
@@ -1388,8 +1388,9 @@ create trigger profiles_seed_owner_defaults
   for each row execute function public.trg_seed_owner_defaults();
 
 -- ## 20260403000000_board_day_submissions.sql
+-- Board day submissions: daily situation + task snapshot
 
-create table if not exists public.board_day_submissions (
+create table public.board_day_submissions (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references public.profiles (id) on delete cascade,
   local_date date not null,
@@ -1402,18 +1403,16 @@ create table if not exists public.board_day_submissions (
   unique (owner_id, local_date)
 );
 
-create index if not exists board_day_submissions_owner_date_idx
+create index board_day_submissions_owner_date_idx
   on public.board_day_submissions (owner_id, local_date desc);
 
 alter table public.board_day_submissions enable row level security;
 
-drop policy if exists board_day_submissions_all_own on public.board_day_submissions;
 create policy board_day_submissions_all_own on public.board_day_submissions
   for all to authenticated
   using (owner_id = auth.uid())
   with check (owner_id = auth.uid());
 
-drop trigger if exists board_day_submissions_updated_at on public.board_day_submissions;
 create trigger board_day_submissions_updated_at
   before update on public.board_day_submissions
   for each row execute function public.set_updated_at();
@@ -1511,8 +1510,8 @@ create trigger goal_entries_updated_at
   before update on public.goal_entries
   for each row execute function public.set_updated_at();
 
--- ## 20261207000000_money_categories.sql
 
+-- ## 20261207000000_money_categories.sql
 -- Default money categories for existing owners (idempotent, no deletes or renames).
 
 insert into public.categories (owner_id, name, kind)
@@ -1630,3 +1629,17 @@ begin
   );
 end;
 $$;
+
+
+-- ## 20261208000000_mandatory_tasks_fines.sql
+-- Mandatory tasks and per-missed-task fines.
+-- Additive only: existing tasks stay non-mandatory and fines default to zero.
+
+alter table public.tasks
+  add column if not exists mandatory boolean not null default false;
+
+alter table public.profiles
+  add column if not exists fine_mandatory_minor integer not null default 0
+    check (fine_mandatory_minor >= 0),
+  add column if not exists fine_other_minor integer not null default 0
+    check (fine_other_minor >= 0);

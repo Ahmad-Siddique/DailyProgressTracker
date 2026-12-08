@@ -61,6 +61,7 @@ describe("selectWeeklyCompletion", () => {
         notes: null,
         status: "done",
         priority: null,
+        mandatory: false,
         localDate: null,
         startTime: null,
         endTime: null,

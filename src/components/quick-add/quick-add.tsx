@@ -32,6 +32,7 @@ export function QuickAdd({
   const [open, setOpen] = React.useState(false);
   const [kind, setKind] = React.useState<QuickAddKind>("task");
   const [title, setTitle] = React.useState("");
+  const [mandatory, setMandatory] = React.useState(false);
   const [goalId, setGoalId] = React.useState(defaultGoalId ?? "");
   const [goals, setGoals] = React.useState<{ id: string; title: string }[]>([]);
   const [previewReady, setPreviewReady] = React.useState(false);
@@ -174,12 +175,14 @@ export function QuickAdd({
           localDate: parsed.kind === "timed" ? parsed.localDate : null,
           startTime: parsed.kind === "timed" ? parsed.startTime : null,
           endTime: parsed.kind === "timed" ? parsed.endTime : null,
+          mandatory,
           create: async () => {
             const r = await createTask(supabase, {
               title: title.trim(),
               localDate: parsed.kind === "timed" ? parsed.localDate : null,
               startTime: parsed.kind === "timed" ? parsed.startTime : null,
               endTime: parsed.kind === "timed" ? parsed.endTime : null,
+              mandatory,
             });
             if (r.ok) return { ok: true, task: r.task as unknown as Record<string, unknown> };
             return { ok: false, error: r.error };
@@ -189,6 +192,7 @@ export function QuickAdd({
           await queryClient.invalidateQueries({ queryKey: ["tasks"] });
           await queryClient.invalidateQueries({ queryKey: ["today"] });
           setTitle("");
+          setMandatory(false);
           setOpen(false);
           return;
         }
@@ -199,6 +203,7 @@ export function QuickAdd({
         await queryClient.invalidateQueries({ queryKey: ["tasks"] });
         await queryClient.invalidateQueries({ queryKey: ["today"] });
         setTitle("");
+        setMandatory(false);
         setOpen(false);
       } else if (kind === "expense") {
         const { data: userData } = await supabase.auth.getUser();
@@ -450,6 +455,17 @@ export function QuickAdd({
                 />
               </div>
               )}
+              {kind === "task" ? (
+                <label className="mt-2 flex min-h-11 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5"
+                    checked={mandatory}
+                    onChange={(e) => setMandatory(e.target.checked)}
+                  />
+                  Mandatory for the day
+                </label>
+              ) : null}
               {kind === "task" && previewReady ? (
                 <p
                   className="mt-2 text-sm text-muted-foreground"

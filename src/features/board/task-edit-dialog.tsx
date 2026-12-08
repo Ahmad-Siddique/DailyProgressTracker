@@ -14,11 +14,13 @@ export function TaskEditDialog({
   description,
   goals,
   goalItemId,
+  mandatory,
   saving,
   error,
   onTitleChange,
   onDescriptionChange,
   onGoalItemChange,
+  onMandatoryChange,
   onClose,
   onSave,
   onDelete,
@@ -33,11 +35,13 @@ export function TaskEditDialog({
     items: Array<{ id: string; title: string }>;
   }>;
   goalItemId: string | null;
+  mandatory: boolean;
   saving: boolean;
   error: string | null;
   onTitleChange: (value: string) => void;
   onDescriptionChange: (value: string) => void;
   onGoalItemChange: (value: string | null) => void;
+  onMandatoryChange: (value: boolean) => void;
   onClose: () => void;
   onSave: () => void;
   onDelete?: () => void;
@@ -95,6 +99,15 @@ export function TaskEditDialog({
               onChange={(e) => onDescriptionChange(e.target.value)}
             />
           </div>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="h-5 w-5"
+              checked={mandatory}
+              onChange={(e) => onMandatoryChange(e.target.checked)}
+            />
+            Mandatory for the day
+          </label>
           <div className="space-y-1.5">
             <Label htmlFor="task-edit-goal">Linked sub-goal</Label>
             <select

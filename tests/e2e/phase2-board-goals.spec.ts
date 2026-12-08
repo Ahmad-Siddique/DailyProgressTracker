@@ -1,6 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { signInOwner } from "./helpers/auth";
+import {
+  deleteGoalsByTitles,
+  deleteTasksByTitles,
+} from "./helpers/test-data";
+
+const createdTaskTitles: string[] = [];
+const createdGoalTitles: string[] = [];
 
 const skipPhase2 =
   process.env.PHASE2_E2E_SKIP === "1" || process.env.SUPABASE_SKIP === "1";
@@ -12,8 +19,14 @@ test.describe("Phase 2 board and goals", () => {
     await signInOwner(page);
   });
 
+  test.afterEach(async () => {
+    await deleteTasksByTitles(createdTaskTitles.splice(0));
+    await deleteGoalsByTitles(createdGoalTitles.splice(0));
+  });
+
   test("1 — title-only task stays in Backlog after reload", async ({ page }) => {
     const title = `E2E backlog ${Date.now()}`;
+    createdTaskTitles.push(title);
     await page.goto("/board");
     await page.getByRole("button", { name: "Quick Add" }).click();
     await page.getByLabel("Title").fill(title);
@@ -35,6 +48,7 @@ test.describe("Phase 2 board and goals", () => {
     await page.goto("/board");
     await page.getByRole("button", { name: "Quick Add" }).click();
     const title = `Move test ${Date.now()}`;
+    createdTaskTitles.push(title);
     await page.getByLabel("Title").fill(title);
     await page.getByRole("button", { name: "Save" }).click();
     const card = page.locator("article", { hasText: title });
@@ -58,8 +72,10 @@ test.describe("Phase 2 board and goals", () => {
   });
 
   test("3 — Quick Add time preview before save", async ({ page }) => {
+    const title = `E2E Standup ${Date.now()} 9:30am`;
+    createdTaskTitles.push(title);
     await page.getByRole("button", { name: "Quick Add" }).click();
-    await page.getByLabel("Title").fill("Standup 9:30am");
+    await page.getByLabel("Title").fill(title);
     const preview = page.getByTestId("task-time-preview");
     await expect(preview).toContainText("Will save as");
     await expect(preview).toContainText("9:30 AM");
@@ -76,6 +92,7 @@ test.describe("Phase 2 board and goals", () => {
   test("5 — bulk paste 50 items shows 2% after one done", async ({ page }) => {
     await page.goto("/goals");
     const goalTitle = `Bulk goal ${Date.now()}`;
+    createdGoalTitles.push(goalTitle);
     await page.getByRole("button", { name: "New goal" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Name").fill(goalTitle);
@@ -121,6 +138,7 @@ test.describe("Phase 2 board and goals", () => {
 
     await page.goto("/goals");
     const goalTitle = `A11y goal ${Date.now()}`;
+    createdGoalTitles.push(goalTitle);
     await page.getByRole("button", { name: "New goal" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Name").fill(goalTitle);

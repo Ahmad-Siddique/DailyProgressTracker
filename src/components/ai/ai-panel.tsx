@@ -450,7 +450,7 @@ export function AiPanel() {
           </button>
         )}
         {chipScope.finance ? (
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+          <span className="flex max-w-full flex-wrap items-center gap-1 text-xs text-muted-foreground">
             Range
             {[1, 3, 6].map((n) => (
               <button
@@ -651,12 +651,12 @@ function Chip({
 }) {
   return (
     <span
-      className={`db-tap-y inline-flex items-center gap-1 rounded-full border py-0.5 pl-2.5 pr-1 text-xs transition-colors ${warn ? "border-primary/50 bg-accent text-accent-foreground" : "border-border/80 bg-muted/80"}`}
+      className={`db-tap-y inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border py-0.5 pl-2.5 pr-1 text-xs transition-colors ${warn ? "border-primary/50 bg-accent text-accent-foreground" : "border-border/80 bg-muted/80"}`}
     >
-      {label}
+      <span className="min-w-0 truncate">{label}</span>
       <button
         type="button"
-        className="db-tap inline-flex items-center justify-center rounded-full text-base underline md:text-xs"
+        className="db-tap inline-flex shrink-0 items-center justify-center rounded-full text-base underline md:text-xs"
         onClick={onRemove}
         aria-label={`Remove ${label}`}
       >

@@ -15,6 +15,7 @@ import {
   selectBoardDayActivity,
   type TaskRow,
 } from "@/features/board/selectors";
+import { summarizeSnapshot } from "@/features/board/fines";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,7 +28,12 @@ function TaskList({
   empty,
 }: {
   title: string;
-  items: Array<{ title: string; status: string; notes?: string | null }>;
+  items: Array<{
+    title: string;
+    status: string;
+    notes?: string | null;
+    mandatory?: boolean;
+  }>;
   empty: string;
 }) {
   return (
@@ -43,6 +49,11 @@ function TaskList({
                 <p className="font-medium">{t.title}</p>
                 <p className="text-xs text-muted-foreground">
                   {STATUS_LABEL[t.status as keyof typeof STATUS_LABEL] ?? t.status}
+                  {t.mandatory ? (
+                    <span className="ml-2 rounded-full border border-primary/40 bg-accent px-2 py-0.5 text-[0.65rem] font-medium text-accent-foreground">
+                      Mandatory
+                    </span>
+                  ) : null}
                 </p>
                 {t.notes ? (
                   <p className="mt-1 text-xs text-muted-foreground">{t.notes}</p>
@@ -137,6 +148,7 @@ export function BoardDayPanel({
 
   const completedItems = displayItems.filter((t) => t.status === "done");
   const openItems = displayItems.filter((t) => t.status !== "done");
+  const dayCounts = summarizeSnapshot(displayItems);
 
   async function onSubmit() {
     setSaving(true);
@@ -165,9 +177,9 @@ export function BoardDayPanel({
   return (
     <PageSection title="Day record" className="mt-6">
       <p className="text-sm text-muted-foreground">
-        Pick a date, note how the day went, and submit a snapshot of tasks you
-        completed or had planned for that day. Come back anytime to see what you
-        did.
+        Pick a date, note how the day went, and submit a snapshot of the live
+        board. The snapshot freezes each task&apos;s status and mandatory flag for
+        that date, so completed and missed counts stay stable.
       </p>
 
       <div className="mt-4 flex flex-wrap items-end gap-3">
@@ -214,6 +226,21 @@ export function BoardDayPanel({
           Preview from live board — submit to freeze this list for {localDate}.
         </p>
       ) : null}
+
+      <div className="mt-4 grid gap-2 sm:grid-cols-2" data-testid="day-counts">
+        <SurfaceCard className="text-sm">
+          <p className="font-medium">Mandatory</p>
+          <p className="mt-1 text-muted-foreground">
+            {dayCounts.mandatoryDone} done · {dayCounts.mandatoryLeft} left
+          </p>
+        </SurfaceCard>
+        <SurfaceCard className="text-sm">
+          <p className="font-medium">Other tasks</p>
+          <p className="mt-1 text-muted-foreground">
+            {dayCounts.otherDone} done · {dayCounts.otherLeft} left
+          </p>
+        </SurfaceCard>
+      </div>
 
       <div className="mt-6 grid gap-6 md:grid-cols-2">
         <TaskList

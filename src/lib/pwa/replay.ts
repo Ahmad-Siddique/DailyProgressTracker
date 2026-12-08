@@ -209,6 +209,7 @@ async function executeOp(
         startTime?: string | null;
         endTime?: string | null;
         status?: string;
+        mandatory?: boolean;
       };
       const result = await createTask(supabase, {
         id: p.id,
@@ -217,6 +218,7 @@ async function executeOp(
         startTime: p.startTime,
         endTime: p.endTime,
         status: p.status as "backlog" | "todo" | "in_progress" | "done" | undefined,
+        mandatory: p.mandatory === true,
       });
       if (!result.ok) {
         return { ok: false, conflict: false, message: result.error };

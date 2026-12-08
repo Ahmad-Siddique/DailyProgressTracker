@@ -1,12 +1,23 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { updateProfileWithVersion } from "@/lib/profile";
+import { fetchBoardDayRecords } from "@/features/board/board-day-api";
+import {
+  fineRange,
+  selectFineSummary,
+  type FinePeriod,
+} from "@/features/board/fines";
+import { formatMinor } from "@/features/money/selectors";
+import { parseMajorToMinor } from "@/features/goals/types";
+import { ownerClock } from "@/lib/clock";
 import type { ProfileRow, Theme } from "@/types/database";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   LoadingPulse,
@@ -26,6 +37,20 @@ import {
   TIMEZONE_CHANGE_WARNING,
   TIMEZONE_OPTIONS,
 } from "@/lib/timezones";
+
+const FINE_PERIODS: Array<{ id: FinePeriod; label: string }> = [
+  { id: "day", label: "Today" },
+  { id: "week", label: "This week" },
+  { id: "month", label: "This month" },
+  { id: "year", label: "This year" },
+  { id: "all", label: "All time" },
+];
+
+function minorToMajor(minor: number): string {
+  const whole = Math.floor(minor / 100);
+  const cents = minor % 100;
+  return `${whole}.${String(cents).padStart(2, "0")}`;
+}
 
 async function fetchProfile(): Promise<ProfileRow | null> {
   const supabase = createClient();
@@ -69,6 +94,9 @@ export default function SettingsPage() {
   const [signOutOpen, setSignOutOpen] = React.useState(false);
   const [signOutPending, setSignOutPending] = React.useState(0);
   const [pushStatus, setPushStatus] = React.useState("");
+  const [fineMandatoryDraft, setFineMandatoryDraft] = React.useState("0.00");
+  const [fineOtherDraft, setFineOtherDraft] = React.useState("0.00");
+  const [finePeriod, setFinePeriod] = React.useState<FinePeriod>("week");
 
   const { data: profile, isLoading } = useQuery({
     queryKey: ["profile"],
@@ -83,8 +111,27 @@ export default function SettingsPage() {
     if (profile) {
       setTimezoneDraft(profile.timezone);
       setUiTheme(profile.theme);
+      setFineMandatoryDraft(minorToMajor(profile.fine_mandatory_minor ?? 0));
+      setFineOtherDraft(minorToMajor(profile.fine_other_minor ?? 0));
     }
   }, [profile, setUiTheme]);
+
+  const { data: fineRecords = [] } = useQuery({
+    queryKey: ["board-day-fines"],
+    enabled: !!profile,
+    queryFn: async () => fetchBoardDayRecords(createClient()),
+  });
+
+  const fineSummary = React.useMemo(() => {
+    const clock = ownerClock(
+      { timezone: profile?.timezone ?? "Asia/Karachi" },
+      new Date(),
+    );
+    return selectFineSummary(fineRecords, fineRange(finePeriod, clock), {
+      mandatoryMinor: BigInt(profile?.fine_mandatory_minor ?? 0),
+      otherMinor: BigInt(profile?.fine_other_minor ?? 0),
+    });
+  }, [finePeriod, fineRecords, profile]);
 
   async function persistTheme(next: Theme) {
     if (!profile) return;
@@ -101,6 +148,36 @@ export default function SettingsPage() {
       setStatus("Theme saved.");
     } else if (result.conflict) {
       setStatus("Theme conflict — reload and try again.");
+    } else {
+      setStatus(result.error);
+    }
+  }
+
+  async function saveFines() {
+    if (!profile) return;
+    const mandatoryMinor = parseMajorToMinor(fineMandatoryDraft.trim() || "0");
+    const otherMinor = parseMajorToMinor(fineOtherDraft.trim() || "0");
+    if (mandatoryMinor == null || otherMinor == null) {
+      setStatus("Enter a valid fine amount.");
+      return;
+    }
+    if (mandatoryMinor > 2_147_483_647n || otherMinor > 2_147_483_647n) {
+      setStatus("Fine amount is too large.");
+      return;
+    }
+    setSaving(true);
+    setStatus(null);
+    const supabase = createClient();
+    const result = await updateProfileWithVersion(supabase, profile, {
+      fine_mandatory_minor: Number(mandatoryMinor),
+      fine_other_minor: Number(otherMinor),
+    });
+    setSaving(false);
+    if (result.ok) {
+      await queryClient.invalidateQueries({ queryKey: ["profile"] });
+      setStatus("Fines saved.");
+    } else if (result.conflict) {
+      setStatus("Fines conflict — reload and try again.");
     } else {
       setStatus(result.error);
     }
@@ -322,6 +399,149 @@ export default function SettingsPage() {
           </div>
         ) : null}
       </SurfaceCard>
+      </PageSection>
+
+      <PageSection title="Missed-task fines">
+        <SurfaceCard className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Set what each missed task costs. Fines use submitted day records in{" "}
+            {profile?.reporting_currency ?? "PKR"}; a day with no record is not
+            charged.
+          </p>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="fine-mandatory">
+                Fine per missed mandatory task
+              </Label>
+              <Input
+                id="fine-mandatory"
+                inputMode="decimal"
+                value={fineMandatoryDraft}
+                disabled={saving}
+                onChange={(e) => setFineMandatoryDraft(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="fine-other">Fine per missed other task</Label>
+              <Input
+                id="fine-other"
+                inputMode="decimal"
+                value={fineOtherDraft}
+                disabled={saving}
+                onChange={(e) => setFineOtherDraft(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <Button type="button" disabled={saving} onClick={() => void saveFines()}>
+            Save fines
+          </Button>
+
+          <div>
+            <p className="text-sm font-medium">Total fine</p>
+            <div
+              className="mt-2 flex flex-wrap gap-1"
+              role="group"
+              aria-label="Fine period"
+            >
+              {FINE_PERIODS.map((period) => (
+                <Button
+                  key={period.id}
+                  type="button"
+                  size="sm"
+                  variant={finePeriod === period.id ? "default" : "outline"}
+                  aria-pressed={finePeriod === period.id}
+                  onClick={() => setFinePeriod(period.id)}
+                >
+                  {period.label}
+                </Button>
+              ))}
+            </div>
+
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              <SurfaceCard className="text-sm">
+                <p className="text-xs text-muted-foreground">Mandatory left</p>
+                <p className="text-lg font-semibold">
+                  {fineSummary.mandatoryLeft}
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="text-sm">
+                <p className="text-xs text-muted-foreground">Other left</p>
+                <p className="text-lg font-semibold">{fineSummary.otherLeft}</p>
+              </SurfaceCard>
+              <SurfaceCard className="text-sm" data-testid="fine-total">
+                <p className="text-xs text-muted-foreground">Total fine</p>
+                <p className="text-lg font-semibold">
+                  {formatMinor(
+                    fineSummary.fineMinor,
+                    profile?.reporting_currency ?? "PKR",
+                  )}
+                </p>
+              </SurfaceCard>
+            </div>
+
+            <p className="mt-2 text-xs text-muted-foreground">
+              {fineSummary.recordedDays} recorded day
+              {fineSummary.recordedDays === 1 ? "" : "s"}
+              {fineSummary.unrecordedDays != null
+                ? ` · ${fineSummary.unrecordedDays} without a record`
+                : ""}
+              {" · "}
+              {fineSummary.daysWithMissedMandatory} with missed mandatory
+            </p>
+
+            {fineSummary.days.length > 0 ? (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-muted-foreground">
+                      <th scope="col" className="py-1 pr-2 font-medium">
+                        Date
+                      </th>
+                      <th scope="col" className="py-1 pr-2 font-medium">
+                        Mandatory left
+                      </th>
+                      <th scope="col" className="py-1 pr-2 font-medium">
+                        Other left
+                      </th>
+                      <th scope="col" className="py-1 font-medium">
+                        Fine
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {fineSummary.days.slice(0, 14).map((day) => (
+                      <tr key={day.localDate} className="border-t border-border/60">
+                        <td className="py-1 pr-2">{day.localDate}</td>
+                        <td className="py-1 pr-2">{day.mandatoryLeft}</td>
+                        <td className="py-1 pr-2">{day.otherLeft}</td>
+                        <td className="py-1">
+                          {formatMinor(
+                            day.fineMinor,
+                            profile?.reporting_currency ?? "PKR",
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-muted-foreground">
+                No submitted day records in this period.
+              </p>
+            )}
+
+            <p className="mt-3 text-xs text-muted-foreground">
+              Submit the live board from{" "}
+              <Link href="/board" className="underline underline-offset-2">
+                Board → Day record
+              </Link>{" "}
+              to count that day.
+            </p>
+          </div>
+        </SurfaceCard>
       </PageSection>
 
       {status ? (
