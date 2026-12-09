@@ -127,10 +127,10 @@ function BudgetField({
       <div className={inRow ? "flex items-center justify-end gap-1" : "flex items-end gap-2"}>
         <label
           className={
-            inRow ? "sr-only" : "min-w-0 flex-1 text-xs text-muted-foreground"
+            inRow ? "min-w-0" : "min-w-0 flex-1 text-xs text-muted-foreground"
           }
         >
-          {inRow ? null : "Budget"}
+          <span className={inRow ? "sr-only" : undefined}>Budget</span>
           <Input
             aria-label={`Budget for ${item.categoryName}`}
             className={inRow ? "w-28 text-right" : "mt-1 w-full text-right"}
@@ -201,7 +201,9 @@ function BudgetRow({
           <span className="ml-2 text-xs text-muted-foreground">Partial</span>
         ) : null}
       </td>
-      <td className="px-3 py-2 text-right tabular-nums">{item.spentDisplay}</td>
+      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+        {item.spentDisplay}
+      </td>
       <td className="px-3 py-2">
         <BudgetField
           item={item}
@@ -211,7 +213,7 @@ function BudgetRow({
           align="row"
         />
       </td>
-      <td className="px-3 py-2 text-right text-sm tabular-nums">
+      <td className="whitespace-nowrap px-3 py-2 text-right text-sm tabular-nums">
         {formatted ? (
           formatted.overageMinor > 0n ? (
             <span className="text-destructive">
@@ -375,7 +377,7 @@ export function BudgetGrid({
 
   return (
     <PageSection title="Budgets">
-      <div className="grid gap-2 md:hidden">
+      <div className="grid gap-2 lg:hidden">
         {items.map((item) => (
           <BudgetCard
             key={item.categoryId}
@@ -386,7 +388,7 @@ export function BudgetGrid({
           />
         ))}
       </div>
-      <SurfaceCard className="hidden overflow-x-auto p-0 md:block">
+      <SurfaceCard className="hidden overflow-x-auto p-0 lg:block">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border/60 text-left text-xs uppercase tracking-wide text-muted-foreground">

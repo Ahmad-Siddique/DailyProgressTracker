@@ -19,8 +19,8 @@ function Ring({
   const percent = Math.round(ratio * 100);
 
   return (
-    <div className="relative h-24 w-24 shrink-0">
-      <svg viewBox="0 0 88 88" className="h-24 w-24 -rotate-90" aria-hidden>
+    <div className="relative h-20 w-20 shrink-0 sm:h-24 sm:w-24">
+      <svg viewBox="0 0 88 88" className="h-full w-full -rotate-90" aria-hidden>
         <circle
           cx="44"
           cy="44"
@@ -71,7 +71,7 @@ export function TodayPulse({
 
   return (
     <SurfaceCard className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3 sm:gap-4">
         <Ring
           done={counts.done}
           total={counts.total}
