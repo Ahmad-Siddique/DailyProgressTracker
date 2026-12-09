@@ -144,16 +144,12 @@ export function EntryForm({
   const categoryLabel =
     activeCategories.find((c) => c.id === categoryId)?.name ?? "Category";
 
-  const dateOk =
-    occurredOn === "" || /^\d{4}-\d{2}-\d{2}$/.test(occurredOn);
-
   const canSave =
     online &&
     !saving &&
     amount.trim() !== "" &&
     categoryId !== "" &&
-    accountId !== "" &&
-    dateOk;
+    accountId !== "";
 
   function fillFromEntry(entry: {
     accountId: string;
@@ -176,7 +172,7 @@ export function EntryForm({
   }
 
   function toggleTag(tag: string) {
-    const current = parseTagInput(tags);
+    const current = parsedTags;
     const exists = current.some(
       (value) => value.toLowerCase() === tag.toLowerCase(),
     );

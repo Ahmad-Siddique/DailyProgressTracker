@@ -1,4 +1,4 @@
-import type { FxRateRow, LedgerEntryRow } from "./selectors";
+import type { BudgetInput, FxRateRow, LedgerEntryRow } from "./selectors";
 import { normalizeTags } from "./tags";
 
 export function mapLedgerRow(row: Record<string, unknown>): LedgerEntryRow {
@@ -16,6 +16,20 @@ export function mapLedgerRow(row: Record<string, unknown>): LedgerEntryRow {
     tags: normalizeTags(row.tags),
     recurringId: row.recurring_id ? String(row.recurring_id) : null,
     version: Number(row.version ?? 1),
+  };
+}
+
+export function mapBudgetRow(
+  row: Record<string, unknown>,
+  categoryName = "",
+): BudgetInput {
+  return {
+    id: String(row.id),
+    categoryId: String(row.category_id),
+    categoryName,
+    month: String(row.month).slice(0, 7),
+    currency: row.currency as BudgetInput["currency"],
+    amountMinor: BigInt(String(row.amount_minor)),
   };
 }
 

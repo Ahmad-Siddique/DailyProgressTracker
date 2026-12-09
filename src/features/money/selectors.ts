@@ -1,3 +1,4 @@
+import { shiftLocalDate } from "@/lib/clock";
 import {
   convertMinor,
   roundHalfAwayFromZero,
@@ -91,13 +92,17 @@ function monthLastDay(monthKey: string): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+/** First and last calendar day of a month key. */
+export function monthRange(monthKey: string): { from: string; to: string } {
+  return { from: monthFirstDay(monthKey), to: monthLastDay(monthKey) };
+}
+
 export function selectBudgetStatus(
   budget: BudgetInput,
   expenses: LedgerEntryRow[],
   rate: { pkrMinorPerUsd: bigint } | { missing: true },
 ): BudgetStatus {
-  const from = monthFirstDay(budget.month);
-  const to = monthLastDay(budget.month);
+  const { from, to } = monthRange(budget.month);
   let actualMinor = 0n;
   let excludedExpenseCount = 0;
 
@@ -160,8 +165,7 @@ export function selectMonthlyCashflow(
   reportingCurrency: Currency,
   rate: { pkrMinorPerUsd: bigint } | { missing: true },
 ): MonthlyCashflow {
-  const from = monthFirstDay(month);
-  const to = monthLastDay(month);
+  const { from, to } = monthRange(month);
   const byCurrency = {
     PKR: { incomeMinor: 0n, expenseMinor: 0n, netMinor: 0n },
     USD: { incomeMinor: 0n, expenseMinor: 0n, netMinor: 0n },
@@ -388,8 +392,7 @@ export function selectCategorySpending(
   rate: { pkrMinorPerUsd: bigint } | { missing: true },
   reportingCurrency: Currency,
 ): SpendingSummary {
-  const from = monthFirstDay(month);
-  const to = monthLastDay(month);
+  const { from, to } = monthRange(month);
   const buckets = new Map<
     string,
     {
@@ -486,8 +489,7 @@ export function selectDailyExpense(
   rate: { pkrMinorPerUsd: bigint } | { missing: true },
   reportingCurrency: Currency,
 ): DailyExpense {
-  const from = monthFirstDay(month);
-  const to = monthLastDay(month);
+  const { from, to } = monthRange(month);
   const days = monthDays(month);
   const points: DailyExpensePoint[] = Array.from({ length: days }, (_, i) => {
     const day = i + 1;
@@ -599,8 +601,7 @@ function convertedIncome(
   rate: { pkrMinorPerUsd: bigint } | { missing: true },
   reportingCurrency: Currency,
 ): { incomeMinor: bigint; partial: boolean; excludedCurrencies: Currency[] } {
-  const from = monthFirstDay(month);
-  const to = monthLastDay(month);
+  const { from, to } = monthRange(month);
   const excluded = new Set<Currency>();
   let incomeMinor = 0n;
 
@@ -686,9 +687,6 @@ export function selectMonthlyHistory(
 
 export type SafeToSpend = {
   hasBudget: boolean;
-  currency: Currency;
-  budgetedMinor: bigint;
-  spentMinor: bigint;
   remainingMinor: bigint;
   perDayMinor: bigint;
   perDayDisplay: string;
@@ -743,20 +741,15 @@ export function selectSafeToSpend(input: {
   }
 
   const daysInMonth = monthDays(month);
-  const current = month === today.slice(0, 7);
-  const day = current ? Number(today.slice(8, 10)) : daysInMonth;
-  const daysLeft = Math.max(
-    1,
-    daysInMonth - Math.min(Math.max(day, 1), daysInMonth) + 1,
-  );
+  // A past month counts as fully spent; a future month counts from day one.
+  const day =
+    month === today.slice(0, 7) ? Number(today.slice(8, 10)) : daysInMonth;
+  const daysLeft = Math.max(1, daysInMonth - day + 1);
   const remainingMinor = budgetedMinor - spentMinor;
   const perDayMinor = remainingMinor / BigInt(daysLeft);
 
   return {
     hasBudget: budgetedMinor > 0n,
-    currency: reportingCurrency,
-    budgetedMinor,
-    spentMinor,
     remainingMinor,
     perDayMinor,
     perDayDisplay: formatMinor(perDayMinor, reportingCurrency),
@@ -766,6 +759,12 @@ export function selectSafeToSpend(input: {
   };
 }
 
+/** Whole percent of a budget used, or null when no budget is set. */
+export function budgetUsedPercent(status: BudgetStatus): number | null {
+  if (status.budgetMinor <= 0n) return null;
+  return Number((status.actualMinor * 100n) / status.budgetMinor);
+}
+
 export type BudgetAlert = {
   status: BudgetStatus;
   percent: number;
@@ -773,15 +772,11 @@ export type BudgetAlert = {
 };
 
 /** Budgets at or past the warning line, most used first. */
-export function selectBudgetAlerts(
-  budgets: BudgetStatus[],
-  thresholdPercent = 80,
-): BudgetAlert[] {
+export function selectBudgetAlerts(budgets: BudgetStatus[]): BudgetAlert[] {
   const out: BudgetAlert[] = [];
   for (const status of budgets) {
-    if (status.budgetMinor <= 0n) continue;
-    const percent = Number((status.actualMinor * 100n) / status.budgetMinor);
-    if (percent < thresholdPercent) continue;
+    const percent = budgetUsedPercent(status);
+    if (percent == null || percent < 80) continue;
     out.push({
       status,
       percent,
@@ -806,8 +801,7 @@ export function selectTagTotals(
   rate: { pkrMinorPerUsd: bigint } | { missing: true },
   reportingCurrency: Currency,
 ): TagTotal[] {
-  const from = monthFirstDay(month);
-  const to = monthLastDay(month);
+  const { from, to } = monthRange(month);
   const buckets = new Map<
     string,
     { tag: string; expenseMinor: bigint; count: number; partial: boolean }
@@ -850,7 +844,13 @@ export function selectTagTotals(
   }
 
   return [...buckets.values()]
-    .sort((a, b) => (a.expenseMinor === b.expenseMinor ? 0 : a.expenseMinor > b.expenseMinor ? -1 : 1))
+    .sort((a, b) =>
+      a.expenseMinor === b.expenseMinor
+        ? 0
+        : a.expenseMinor > b.expenseMinor
+          ? -1
+          : 1,
+    )
     .map((bucket) => ({
       ...bucket,
       expenseDisplay: formatMinor(bucket.expenseMinor, reportingCurrency),
@@ -874,11 +874,7 @@ export function selectFrequentExpenses(
   days = 90,
   limit = 5,
 ): FrequentExpense[] {
-  const [y, m, d] = today.split("-").map(Number);
-  const cutoff = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) - days));
-  const from = `${cutoff.getUTCFullYear()}-${String(
-    cutoff.getUTCMonth() + 1,
-  ).padStart(2, "0")}-${String(cutoff.getUTCDate()).padStart(2, "0")}`;
+  const from = shiftLocalDate(today, -days);
 
   const buckets = new Map<string, FrequentExpense>();
   for (const entry of entries) {
@@ -911,7 +907,7 @@ export function selectFrequentExpenses(
     .slice(0, limit);
 }
 
-function shortMonth(month: string): string {
+export function shortMonth(month: string): string {
   const [y, m] = month.split("-").map(Number);
   return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, 1)).toLocaleString("en-US", {
     month: "short",

@@ -8,23 +8,18 @@ import { Input } from "@/components/ui/input";
 import { PageSection, SurfaceCard } from "@/components/ui/page-chrome";
 import { copyBudgets, upsertBudget } from "./api";
 import {
+  budgetUsedPercent,
   formatBudgetStatus,
   formatMinor,
   selectBudgetStatus,
   selectFxRateForMonth,
   shiftMonthKey,
+  type BudgetStatus,
   type MonthHistoryRow,
   type SpendingSummary,
 } from "./selectors";
+import { formatMinorInput } from "./minor";
 import type { MoneyBudget, MoneyData } from "./types";
-
-function majorString(minor: bigint): string {
-  const negative = minor < 0n;
-  const abs = negative ? -minor : minor;
-  const major = abs / 100n;
-  const cents = (abs % 100n).toString().padStart(2, "0");
-  return `${negative ? "-" : ""}${major.toString()}.${cents}`;
-}
 
 function suggestedMinor(
   categoryId: string,
@@ -46,7 +41,7 @@ type BudgetItem = {
   categoryId: string;
   categoryName: string;
   budget: MoneyBudget | null;
-  status: ReturnType<typeof formatBudgetStatus> | null;
+  status: BudgetStatus | null;
   spentDisplay: string;
   partial: boolean;
   suggestion: bigint | null;
@@ -59,7 +54,7 @@ function useBudgetDraft(
   onSaved: () => void,
 ) {
   const [value, setValue] = React.useState(
-    item.budget ? majorString(item.budget.amountMinor) : "",
+    item.budget ? formatMinorInput(item.budget.amountMinor) : "",
   );
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -67,7 +62,7 @@ function useBudgetDraft(
   const budgetMinor = item.budget?.amountMinor;
 
   React.useEffect(() => {
-    setValue(budgetMinor != null ? majorString(budgetMinor) : "");
+    setValue(budgetMinor != null ? formatMinorInput(budgetMinor) : "");
     setError(null);
   }, [budgetId, budgetMinor, month]);
 
@@ -140,7 +135,7 @@ function BudgetField({
             aria-label={`Budget for ${item.categoryName}`}
             className={inRow ? "w-28 text-right" : "mt-1 w-full text-right"}
             inputMode="decimal"
-            placeholder={suggestion ? majorString(suggestion) : "0.00"}
+            placeholder={suggestion ? formatMinorInput(suggestion) : "0.00"}
             value={draft.value}
             onChange={(e) => draft.setValue(e.target.value)}
           />
@@ -163,7 +158,7 @@ function BudgetField({
               ? "w-full text-right text-xs underline"
               : "db-tap-y w-full text-left text-xs underline"
           }
-          onClick={() => draft.setValue(majorString(suggestion))}
+          onClick={() => draft.setValue(formatMinorInput(suggestion))}
         >
           Use 3-month avg {formatMinor(suggestion, currency)}
         </button>
@@ -184,11 +179,6 @@ function BudgetField({
   );
 }
 
-function usedPercent(status: NonNullable<BudgetItem["status"]>): number | null {
-  if (status.budgetMinor <= 0n) return null;
-  return Number((status.actualMinor * 100n) / status.budgetMinor);
-}
-
 function BudgetRow({
   item,
   month,
@@ -201,7 +191,8 @@ function BudgetRow({
   onSaved: () => void;
 }) {
   const status = item.status;
-  const percent = status ? usedPercent(status) : null;
+  const formatted = status ? formatBudgetStatus(status) : null;
+  const percent = status ? budgetUsedPercent(status) : null;
   return (
     <tr data-testid="budget-item" className="border-b border-border/40 last:border-0">
       <td className="px-3 py-2">
@@ -221,13 +212,13 @@ function BudgetRow({
         />
       </td>
       <td className="px-3 py-2 text-right text-sm tabular-nums">
-        {status ? (
-          status.overageMinor > 0n ? (
+        {formatted ? (
+          formatted.overageMinor > 0n ? (
             <span className="text-destructive">
-              {status.overageDisplay} over
+              {formatted.overageDisplay} over
             </span>
           ) : (
-            <span>{status.remainingDisplay} left</span>
+            <span>{formatted.remainingDisplay} left</span>
           )
         ) : (
           <span className="text-muted-foreground">—</span>
@@ -258,6 +249,8 @@ function BudgetCard({
   onSaved: () => void;
 }) {
   const status = item.status;
+  const formatted = status ? formatBudgetStatus(status) : null;
+  const percent = status ? budgetUsedPercent(status) : null;
   return (
     <div data-testid="budget-item" className="db-surface space-y-2 p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -268,26 +261,22 @@ function BudgetCard({
         </span>
       </div>
       <p className="text-xs text-muted-foreground">
-        {status ? (
-          status.overageMinor > 0n ? (
+        {formatted ? (
+          formatted.overageMinor > 0n ? (
             <span className="text-destructive">
-              {status.overageDisplay} over budget
+              {formatted.overageDisplay} over budget
             </span>
           ) : (
-            <span>{status.remainingDisplay} left</span>
+            <span>{formatted.remainingDisplay} left</span>
           )
         ) : (
           "No budget set"
         )}
-        {status ? (
+        {formatted ? (
           <span
-            className={`ml-1 ${
-              usedPercent(status) != null && usedPercent(status)! >= 80
-                ? "text-destructive"
-                : ""
-            }`}
+            className={`ml-1 ${percent != null && percent >= 80 ? "text-destructive" : ""}`}
           >
-            · {usedPercent(status) ?? 0}% used
+            · {percent ?? 0}% used
           </span>
         ) : null}
       </p>
@@ -376,10 +365,10 @@ export function BudgetGrid({
       categoryId: category.id,
       categoryName: category.name,
       budget,
-      status: status ? formatBudgetStatus(status) : null,
+      status,
       spentDisplay:
         spentRow?.expenseDisplay ?? formatMinor(0n, data.reportingCurrency),
-      partial: (status?.partial ?? false) || (spentRow?.partial ?? false),
+      partial: status?.partial ?? spentRow?.partial ?? false,
       suggestion: suggestedMinor(category.id, history),
     };
   });

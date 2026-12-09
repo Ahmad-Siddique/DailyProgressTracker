@@ -1,15 +1,11 @@
 "use client";
 
 import * as React from "react";
-import type { DailyExpense, MonthHistoryRow } from "./selectors";
-
-function shortMonth(month: string): string {
-  const [y, m] = month.split("-").map(Number);
-  return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, 1)).toLocaleString(
-    "en-US",
-    { month: "short", timeZone: "UTC" },
-  );
-}
+import {
+  shortMonth,
+  type DailyExpense,
+  type MonthHistoryRow,
+} from "./selectors";
 
 /** A small trend line of the last months, oldest on the left. */
 export function SpendingSparkline({ months }: { months: MonthHistoryRow[] }) {

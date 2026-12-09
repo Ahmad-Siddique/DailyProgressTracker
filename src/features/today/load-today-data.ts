@@ -7,23 +7,15 @@ import {
 } from "@/features/board/selectors";
 import { fetchGoals } from "@/features/goals/api";
 import {
+  monthRange,
   selectFxRateForMonth,
   selectSafeToSpend,
   type BudgetInput,
 } from "@/features/money/selectors";
-import { mapFxRateRow, mapLedgerRow } from "@/features/money/rows";
+import { mapBudgetRow, mapFxRateRow, mapLedgerRow } from "@/features/money/rows";
 import { ownerClock } from "@/lib/clock";
 
 type BrowserSupabase = ReturnType<typeof createClient>;
-
-function monthLastDay(monthKey: string): string {
-  const [y, m] = monthKey.split("-").map(Number);
-  const last = new Date(Date.UTC(y ?? 1970, m ?? 1, 0));
-  return `${last.getUTCFullYear()}-${String(last.getUTCMonth() + 1).padStart(
-    2,
-    "0",
-  )}-${String(last.getUTCDate()).padStart(2, "0")}`;
-}
 
 export async function loadTodayData(
   supabase: BrowserSupabase,
@@ -35,8 +27,7 @@ export async function loadTodayData(
   // Once per local date; after that the reads start immediately.
   await applyRecurrenceOnce(supabase, timezone, clock.localDate);
 
-  const monthStart = `${clock.monthKey}-01`;
-  const monthEnd = monthLastDay(clock.monthKey);
+  const { from: monthStart, to: monthEnd } = monthRange(clock.monthKey);
 
   const [tasks, goals, budgetRows, ledgerRows, rateRows, savingsRows] =
     await Promise.all([
@@ -68,17 +59,9 @@ export async function loadTodayData(
     .filter((g) => g.archivedAt == null && g.deadlineDate)
     .filter((g) => (g.deadlineDate ?? "") < clock.localDate);
 
-  const budgets: BudgetInput[] = (budgetRows.data ?? []).map((row) => {
-    const b = row as Record<string, unknown>;
-    return {
-      id: String(b.id),
-      categoryId: String(b.category_id),
-      categoryName: "",
-      month: String(b.month).slice(0, 7),
-      currency: b.currency as "PKR" | "USD",
-      amountMinor: BigInt(String(b.amount_minor)),
-    };
-  });
+  const budgets: BudgetInput[] = (budgetRows.data ?? []).map((row) =>
+    mapBudgetRow(row as Record<string, unknown>),
+  );
   const ledger = (ledgerRows.data ?? []).map((row) =>
     mapLedgerRow(row as Record<string, unknown>),
   );

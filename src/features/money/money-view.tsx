@@ -13,7 +13,7 @@ import {
   shiftMonthKey,
 } from "./selectors";
 import { MonthDashboard } from "./month-dashboard";
-import { mapFxRateRow, mapLedgerRow } from "./rows";
+import { mapBudgetRow, mapFxRateRow, mapLedgerRow } from "./rows";
 import { EntryForm } from "./entry-form";
 import { FxRateCard } from "./fx-rate-card";
 import { BudgetGrid } from "./budget-grid";
@@ -127,13 +127,10 @@ export function MoneyView() {
           const b = row as Record<string, unknown>;
           const joined = b.categories as { name: string } | null;
           return {
-            id: String(b.id),
-            categoryId: String(b.category_id),
-            categoryName:
+            ...mapBudgetRow(
+              b,
               joined?.name ?? categoryNames.get(String(b.category_id)) ?? "",
-            month: String(b.month).slice(0, 7),
-            currency: b.currency as "PKR" | "USD",
-            amountMinor: BigInt(String(b.amount_minor)),
+            ),
             version: Number(b.version ?? 1),
           };
         }),

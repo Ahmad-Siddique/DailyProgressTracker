@@ -88,15 +88,6 @@ export async function applyDueRecurringOnce(
         }).filter((date) => (lastPosted ? date > lastPosted : true));
         if (dates.length === 0) continue;
 
-        const { data: account } = await supabase
-          .from("accounts")
-          .select("currency")
-          .eq("id", String(rule.account_id))
-          .maybeSingle();
-        const currency =
-          (account as { currency: string } | null)?.currency ??
-          String(rule.currency);
-
         const rows = dates.map((date) => ({
           id: crypto.randomUUID(),
           owner_id: ownerId,
@@ -104,7 +95,7 @@ export async function applyDueRecurringOnce(
           category_id: String(rule.category_id),
           kind: "expense",
           amount_minor: String(rule.amount_minor),
-          currency,
+          currency: String(rule.currency),
           occurred_on: date,
           note: (rule.description as string | null) ?? null,
           recurring_id: String(rule.id),
@@ -130,21 +121,22 @@ export async function applyDueRecurringOnce(
       return posted;
     } catch {
       // A missing table or an offline device must not block the screen.
-      return 0;
+      return -1;
     }
   })();
 
   inFlight.set(key, task);
   try {
     const posted = await task;
-    if (typeof window !== "undefined" && posted >= 0) {
+    // Cache only a clean run, so the next open retries after a failure.
+    if (posted >= 0 && typeof window !== "undefined") {
       try {
         window.sessionStorage.setItem(key, "1");
       } catch {
         // Ignore quota or private-mode errors.
       }
     }
-    return posted;
+    return Math.max(0, posted);
   } finally {
     inFlight.delete(key);
   }
