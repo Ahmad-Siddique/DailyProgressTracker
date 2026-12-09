@@ -4,13 +4,19 @@ import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { useOffline } from "@/components/pwa/offline-provider";
+import { localDayLabel, shiftLocalDate } from "@/lib/clock";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageSection, SurfaceCard } from "@/components/ui/page-chrome";
-import { localDayLabel, shiftLocalDate } from "@/lib/clock";
 import { createExpense, createIncome, loadExpenseDefaults } from "./api";
-import { formatMinor } from "./selectors";
+import {
+  isAmountExpression,
+  parseAmountExpression,
+} from "./amount-expression";
+import { formatMinorInput } from "./minor";
+import { formatMinor, selectFrequentExpenses } from "./selectors";
+import { MAX_TAGS, parseTagInput } from "./tags";
 import type { MoneyData } from "./types";
 
 /** Distinct descriptions the owner already used, newest first. */
@@ -29,6 +35,23 @@ function recentDescriptions(data: MoneyData): string[] {
   return list;
 }
 
+/** Tags used before, so a repeat tag is one tap. */
+function recentTags(data: MoneyData): string[] {
+  const seen = new Set<string>();
+  const list: string[] = [];
+  for (const entry of data.ledger) {
+    for (const tag of entry.tags ?? []) {
+      const key = tag.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push(tag);
+      if (list.length >= 12) break;
+    }
+    if (list.length >= 12) break;
+  }
+  return list;
+}
+
 export function EntryForm({
   data,
   month,
@@ -43,6 +66,7 @@ export function EntryForm({
   const [kind, setKind] = React.useState<"expense" | "income">("expense");
   const [amount, setAmount] = React.useState("");
   const [description, setDescription] = React.useState("");
+  const [tags, setTags] = React.useState("");
   const [categoryId, setCategoryId] = React.useState("");
   const [accountId, setAccountId] = React.useState("");
   const [occurredOn, setOccurredOn] = React.useState(
@@ -59,6 +83,26 @@ export function EntryForm({
   const suggestions = React.useMemo(
     () => recentDescriptions(data),
     [data],
+  );
+  const tagOptions = React.useMemo(() => recentTags(data), [data]);
+  const parsedTags = React.useMemo(() => parseTagInput(tags), [tags]);
+
+  const frequent = React.useMemo(() => {
+    const activeIds = new Set(
+      data.categories
+        .filter((c) => c.archivedAt == null && c.kind === "expense")
+        .map((c) => c.id),
+    );
+    return selectFrequentExpenses(data.ledger, data.today, 90, 4).filter(
+      (item) => activeIds.has(item.categoryId),
+    );
+  }, [data.categories, data.ledger, data.today]);
+
+  const lastExpense = React.useMemo(
+    () =>
+      data.ledger.find((entry) => entry.kind === "expense" && entry.voidedAt == null) ??
+      null,
+    [data.ledger],
   );
 
   React.useEffect(() => {
@@ -89,10 +133,13 @@ export function EntryForm({
   const selectedAccount =
     data.accounts.find((a) => a.id === accountId) ?? null;
   const currency = selectedAccount?.currency ?? "PKR";
-  const parsedAmount = Number.parseFloat(amount.replace(/,/g, ""));
-  const previewMinor =
-    Number.isFinite(parsedAmount) && parsedAmount > 0
-      ? BigInt(Math.round(parsedAmount * 100))
+  const previewMinor = React.useMemo(() => {
+    const parsed = parseAmountExpression(amount);
+    return parsed != null && parsed > 0n ? parsed : null;
+  }, [amount]);
+  const expressionHint =
+    isAmountExpression(amount) && previewMinor != null
+      ? formatMinor(previewMinor, currency)
       : null;
   const categoryLabel =
     activeCategories.find((c) => c.id === categoryId)?.name ?? "Category";
@@ -108,17 +155,47 @@ export function EntryForm({
     accountId !== "" &&
     dateOk;
 
+  function fillFromEntry(entry: {
+    accountId: string;
+    categoryId: string | null;
+    kind: "expense" | "income" | "transfer";
+    amountMinor: bigint;
+    note?: string | null;
+  }) {
+    const entryKind = entry.kind === "income" ? "income" : "expense";
+    setKind(entryKind);
+    if (entry.note) setDescription(entry.note);
+    setAmount(formatMinorInput(entry.amountMinor));
+    setAccountId(entry.accountId);
+    if (entry.categoryId) {
+      const category = data.categories.find((c) => c.id === entry.categoryId);
+      if (category && category.archivedAt == null && category.kind === entryKind) {
+        setCategoryId(category.id);
+      }
+    }
+  }
+
+  function toggleTag(tag: string) {
+    const current = parseTagInput(tags);
+    const exists = current.some(
+      (value) => value.toLowerCase() === tag.toLowerCase(),
+    );
+    const next = exists
+      ? current.filter((value) => value.toLowerCase() !== tag.toLowerCase())
+      : [...current, tag];
+    setTags(next.join(", "));
+  }
+
   async function save() {
     if (!canSave) return;
     setSaving(true);
     setStatus(null);
     try {
-      const parsed = Number.parseFloat(amount.replace(/,/g, ""));
-      if (!Number.isFinite(parsed) || parsed <= 0) {
+      const minor = parseAmountExpression(amount);
+      if (minor == null || minor <= 0n) {
         setStatus("Amount must be positive.");
         return;
       }
-      const minor = BigInt(Math.round(parsed * 100));
       const supabase = createClient();
       const input = {
         accountId,
@@ -126,6 +203,7 @@ export function EntryForm({
         amountMinor: minor,
         occurredOn: occurredOn || data.today,
         note: description.trim() || null,
+        tags: parsedTags,
       };
       const result =
         kind === "expense"
@@ -139,6 +217,7 @@ export function EntryForm({
       onSaved();
       setAmount("");
       setDescription("");
+      setTags("");
       setStatus(`${kind === "expense" ? "Expense" : "Income"} saved.`);
     } finally {
       setSaving(false);
@@ -176,6 +255,44 @@ export function EntryForm({
             Income
           </Button>
         </div>
+
+        {kind === "expense" && (frequent.length > 0 || lastExpense) ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">Repeat</span>
+            {frequent.map((item) => (
+              <button
+                key={`${item.description}-${item.amountMinor}-${item.categoryId}`}
+                type="button"
+                data-testid="frequent-chip"
+                onClick={() =>
+                  fillFromEntry({
+                    accountId: item.accountId,
+                    categoryId: item.categoryId,
+                    kind: "expense",
+                    amountMinor: item.amountMinor,
+                    note: item.description,
+                  })
+                }
+                className="db-tap-y rounded-full border border-border/80 bg-muted/60 px-3 py-1 text-xs transition-colors hover:border-primary/40 hover:bg-accent/60"
+              >
+                {item.description}
+                <span className="ml-1.5 text-muted-foreground">
+                  {item.display}
+                </span>
+              </button>
+            ))}
+            {lastExpense ? (
+              <button
+                type="button"
+                data-testid="copy-last-expense"
+                className="ml-auto text-xs text-muted-foreground underline"
+                onClick={() => fillFromEntry(lastExpense)}
+              >
+                Copy last expense
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         <div>
           <Label htmlFor="money-description">Description (optional)</Label>
@@ -219,6 +336,15 @@ export function EntryForm({
                 {currency}
               </span>
             </div>
+            {expressionHint ? (
+              <p className="mt-1 text-xs text-muted-foreground">
+                = {expressionHint}
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-muted-foreground">
+                You can type a sum, like 2*350.
+              </p>
+            )}
           </div>
           <div>
             <Label htmlFor="money-date">Date (optional)</Label>
@@ -305,6 +431,46 @@ export function EntryForm({
           </div>
         </div>
 
+        <div>
+          <Label htmlFor="money-tags">Tags (optional)</Label>
+          <Input
+            id="money-tags"
+            className="mt-1"
+            maxLength={160}
+            autoComplete="off"
+            placeholder="trip, work"
+            value={tags}
+            onChange={(e) => setTags(e.target.value)}
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            Separate with commas. Up to {MAX_TAGS} for one total.
+          </p>
+          {tagOptions.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {tagOptions.map((tag) => {
+                const active = parsedTags.some(
+                  (value) => value.toLowerCase() === tag.toLowerCase(),
+                );
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleTag(tag)}
+                    className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                      active
+                        ? "border-primary/50 bg-accent text-accent-foreground"
+                        : "border-border/80 bg-muted/60 hover:bg-muted"
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+
         <div
           data-testid="money-entry-summary"
           className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-sm"
@@ -326,6 +492,14 @@ export function EntryForm({
             ·
           </span>
           <span>{localDayLabel(occurredOn || data.today, data.today)}</span>
+          {parsedTags.length > 0 ? (
+            <>
+              <span aria-hidden className="text-muted-foreground">
+                ·
+              </span>
+              <span className="truncate">{parsedTags.join(", ")}</span>
+            </>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

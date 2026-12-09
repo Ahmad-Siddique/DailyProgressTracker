@@ -4,7 +4,7 @@ Status: review spec. Balances, monthly analytics, budgets, cashflow, and FX look
 
 ## Screens and states
 
-The Money screen is month-based. A month switcher accepts any past or future month, with previous, next, and This month controls. The dashboard shows spent, income, net, savings rate, daily average, and current-month projected month-end. It also shows spending by category, a daily spending chart, six-month history, deterministic insights, an expense/income entry form, editable budgets, a month-scoped transaction list, an fx rate card when USD data exists, Accounts, Categories, and a link to savings funds on the same route. Savings presentation is in `docs/savings.md`.
+The Money screen is month-based. A month switcher accepts any past or future month, with previous, next, and This month controls. The dashboard shows spent, income, net, savings rate, daily average, and current-month projected month-end. It also shows spending by category, a heatmap of daily spending, a six-month sparkline and history, a budget watch list, deterministic insights, an expense/income entry form with repeat chips, a copy-last control, a small amount calculator, and tags, recurring expenses, editable budgets, a month-scoped transaction list with tag totals, an fx rate card when USD data exists, Accounts, Categories, and a link to savings funds on the same route. Savings presentation is in `docs/savings.md`.
 
 Selecting a category row filters the transaction list to that category. Converted analytics show "Partial" and the excluded currencies when a needed fx rate is missing.
 
@@ -16,7 +16,7 @@ Each account shows name, currency, opening balance, and derived balance from `se
 
 The transaction list is scoped to the selected month, newest first, and grouped by day with Today, Yesterday, and dated headers. It has kind and category filters, a search box on the description and category, and a show-more control. A row shows the description as its title, or the category when there is no description, then the category and account, and the native amount. Voided rows stay in the list. Empty result, including an empty search: "No entries match."
 
-The entry form creates an expense or income: an optional description, amount, category, account, and an optional date. The date defaults to today for the current month and the first day for any other month. A cleared date saves the owner's today, and the Today and Yesterday chips set it in one tap. A summary line shows kind, amount, category, and date before the save. The description is stored in `note`, trimmed, and null when empty; descriptions already in the ledger are offered as suggestions. Expense/income, category, and account defaults are remembered after a successful save. Categories can be created inline and archived from the category manager. Transfer and void have their own forms. A voided row stays in the list.
+The entry form offers repeat chips for up to four expenses used in the last 90 days; one tap fills description, amount, category, and account. Copy last expense fills the same fields from the newest expense. The amount box accepts a small sum such as `2*350`, shows the result before the save, and stores the result. Tags are comma-separated, up to 8, and stay on the row. The entry form creates an expense or income: an optional description, amount, category, account, and an optional date. The date defaults to today for the current month and the first day for any other month. A cleared date saves the owner's today, and the Today and Yesterday chips set it in one tap. A summary line shows kind, amount, category, and date before the save. The description is stored in `note`, trimmed, and null when empty; descriptions already in the ledger are offered as suggestions. Expense/income, category, and account defaults are remembered after a successful save. Categories can be created inline and archived from the category manager. Transfer and void have their own forms. A voided row stays in the list.
 
 ### Transfer form
 
@@ -25,6 +25,24 @@ Fields: from account, to account, date, and amounts. Same currency shows one amo
 ### Budgets
 
 The budget grid shows each expense category for the selected month in the reporting currency: budget, actual, remaining, and overage from `selectBudgetStatus`. Rows save individually. Copy last month is an explicit button. A three-month-average suggestion is offered per category. There is no rollover banner and no automatic copy when a month opens. Empty month: "No budgets for this month" and Copy last month when the previous month has rows.
+
+### Recurring expenses
+
+A rule has a name, amount, category, account, a day of the month, and a first month. The list shows each rule with its category, account, day, amount, and last posted date. Pause stops new posts. Delete removes the rule and keeps the posted rows.
+
+Dayboard posts a due rule the next time the owner opens the app on or after the day. The `(recurring_id, occurred_on)` index makes a retry safe, so a rule never posts twice for one day. A day past the end of a short month posts on that month's last day. A posted row carries the rule name as its note and the account currency.
+
+### Tags
+
+Tags are owner text on a ledger row: up to 8 per row, each up to 24 characters, with case-insensitive duplicates removed. A row shows its tags, and the chip row above the transaction list gives the month total per tag in the reporting currency. A tag chip filters the list and combines with the kind, category, and search filters. Tags are never an AI context field.
+
+### Budget watch
+
+Budget watch lists every category at or above 80% of its budget for the selected month, most used first, with the percentage and the amount left or over. A row opens that category filter. It is display only and works offline.
+
+### Charts
+
+The daily spending heatmap uses one square per day of the month, darker on a larger day, with the month total and a less-to-more legend. The six-month sparkline sits above the history table, oldest month on the left, so the trend is visible without scrolling.
 
 ### Rate
 
@@ -43,6 +61,7 @@ Money owns `accounts`, `categories`, `fx_rates`, `ledger_entries`, `transfer_gro
 - Void sets `voided_at`. Voided rows stay for history and drop out of every selector below. Voiding one leg of a transfer is rejected; `void_transfer_group` voids both.
 - Categories archive by `archived_at`. Archived categories leave pickers. Old rows still show the name. Past budgets for that category still render.
 - A budget is one category, one month, one currency, and one amount. Unique on `(owner, category, month)`.
+- `recurring_expenses` holds the rules. `ledger_entries.tags` holds the tags, and `ledger_entries.recurring_id` links a posted row to its rule.
 - Transfers never use a category. Fees are expenses with a category. A fee row is not part of the transfer group.
 - Same-currency transfer legs have equal `amount_minor` and equal currency. Cross-currency legs store the two submitted amounts. No rate is applied to either leg.
 - `selectFxRateForMonth` is the lookup in `docs/architecture.md`. Changing today's rate leaves an earlier month's lookup on its previous row.
@@ -120,6 +139,7 @@ Returns `{ id, effectiveOn, pkrMinorPerUsd }` or `{ missing: true }`.
 
 - Create account, category, budget, income, and expense with client ids, versions, and idempotency keys.
 - Expense quick entry writes kind `expense`, the account's currency, and the remembered category and account only after a successful save.
+- A recurring rule posts an expense for each due date up to the owner's today, never before its first month. Deleting a rule keeps the posted expenses and clears their link.
 - `post_transfer` writes the group and both legs, and the optional fee expense, in one transaction. A retry with the same idempotency key returns the original ids.
 - `void_transfer_group` and a single-entry void set `voided_at` and increment `version`.
 - `copy_budgets(from_month, to_month)` inserts rows that the target month does not already have. Existing target rows stay, including their amounts. The result reports `inserted` and `leftUnchanged`. It does not copy actuals, because actuals are derived.
@@ -151,6 +171,9 @@ Offline money edits queue with the base version (`docs/pwa.md`). A version misma
 - Archived category: new expenses cannot pick it; historical actuals still include it.
 - Filters that exclude every row keep the ledger chrome and show the empty message.
 - A month with a USD expense and no rate keeps the converted total partial; it does not display a blended total as complete.
+- A rule set to day 31 posts on 28 February, then on 31 March.
+- A tag longer than 24 characters is cut to 24; a ninth tag is dropped.
+- A budget of zero or no budget shows no daily limit on Today.
 - The current month projects from elapsed days only; a future month shows no projection and no history rows for months that have not started.
 - Budget suggestions use the three months before the selected month and skip categories without history; saving a suggestion is still an explicit write.
 
@@ -171,3 +194,8 @@ Offline money edits queue with the base version (`docs/pwa.md`). A version misma
 13. Given an expense with no description and a cleared date, when it saves, then `note` is null and `occurred_on` is the owner's today.
 14. Given two expenses on the same day, when the list renders that month, then both rows sit under one day header, and a search on one description shows only that row.
 15. Given Quick Add expense with a description and Yesterday, when it saves, then the ledger row carries that `note` and yesterday's `occurred_on`.
+16. Given an expense typed as `2*350`, when the owner saves, then the row amount is 70000 minor units.
+17. Given a rule with day 31 and a first month of January, when the owner opens the app on 28 February, then one February row posts on the 28th and a second open adds nothing.
+18. Given two expenses tagged `trip` in one month, when the list renders, then the `trip` chip shows their total and filters the list to both.
+19. Given a category at 85% of its budget, when the Money screen renders, then Budget watch lists it at 85% and the budget row shows 85% used.
+20. Given a monthly budget of 30000 minor and 12000 spent on day 9, when Today opens, then Safe to spend shows the remaining share of the 23 days left, today included.

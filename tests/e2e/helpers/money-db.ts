@@ -55,6 +55,18 @@ export async function createTestCategory(name: string): Promise<string | null> {
   return String((data as { id: string }).id);
 }
 
+export async function cleanupRecurringRows(
+  prefix: string,
+): Promise<void> {
+  const supabase = adminClient();
+  if (!supabase) return;
+  await supabase.from("ledger_entries").delete().like("note", `${prefix}%`);
+  await supabase
+    .from("recurring_expenses")
+    .delete()
+    .like("description", `${prefix}%`);
+}
+
 export async function cleanupMoneyRows(
   notePrefix: string,
   categoryId: string | null,

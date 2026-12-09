@@ -17,6 +17,8 @@ export type LedgerEntryRow = {
   voidedAt: string | null;
   transferLeg: "out" | "in" | null;
   note?: string | null;
+  tags?: string[];
+  recurringId?: string | null;
   version?: number;
 };
 
@@ -680,6 +682,233 @@ export function selectMonthlyHistory(
   }
 
   return { months };
+}
+
+export type SafeToSpend = {
+  hasBudget: boolean;
+  currency: Currency;
+  budgetedMinor: bigint;
+  spentMinor: bigint;
+  remainingMinor: bigint;
+  perDayMinor: bigint;
+  perDayDisplay: string;
+  remainingDisplay: string;
+  daysLeft: number;
+  partial: boolean;
+};
+
+/**
+ * What is left of the month's budgets, shared across the days that remain.
+ * Only categories with a budget count, so the number matches the budget grid.
+ */
+export function selectSafeToSpend(input: {
+  entries: LedgerEntryRow[];
+  budgets: BudgetInput[];
+  month: string;
+  today: string;
+  rate: { pkrMinorPerUsd: bigint } | { missing: true };
+  reportingCurrency: Currency;
+}): SafeToSpend {
+  const { entries, budgets, month, today, rate, reportingCurrency } = input;
+  let budgetedMinor = 0n;
+  let spentMinor = 0n;
+  let partial = false;
+
+  for (const budget of budgets) {
+    if (budget.month !== month) continue;
+    const status = selectBudgetStatus(budget, entries, rate);
+    if (status.partial) partial = true;
+
+    if (budget.currency === reportingCurrency) {
+      budgetedMinor += budget.amountMinor;
+      spentMinor += status.actualMinor;
+      continue;
+    }
+    if ("missing" in rate) {
+      partial = true;
+      continue;
+    }
+    budgetedMinor += convertMinor(
+      budget.amountMinor,
+      budget.currency,
+      reportingCurrency,
+      rate.pkrMinorPerUsd,
+    );
+    spentMinor += convertMinor(
+      status.actualMinor,
+      budget.currency,
+      reportingCurrency,
+      rate.pkrMinorPerUsd,
+    );
+  }
+
+  const daysInMonth = monthDays(month);
+  const current = month === today.slice(0, 7);
+  const day = current ? Number(today.slice(8, 10)) : daysInMonth;
+  const daysLeft = Math.max(
+    1,
+    daysInMonth - Math.min(Math.max(day, 1), daysInMonth) + 1,
+  );
+  const remainingMinor = budgetedMinor - spentMinor;
+  const perDayMinor = remainingMinor / BigInt(daysLeft);
+
+  return {
+    hasBudget: budgetedMinor > 0n,
+    currency: reportingCurrency,
+    budgetedMinor,
+    spentMinor,
+    remainingMinor,
+    perDayMinor,
+    perDayDisplay: formatMinor(perDayMinor, reportingCurrency),
+    remainingDisplay: formatMinor(remainingMinor, reportingCurrency),
+    daysLeft,
+    partial,
+  };
+}
+
+export type BudgetAlert = {
+  status: BudgetStatus;
+  percent: number;
+  level: "near" | "over";
+};
+
+/** Budgets at or past the warning line, most used first. */
+export function selectBudgetAlerts(
+  budgets: BudgetStatus[],
+  thresholdPercent = 80,
+): BudgetAlert[] {
+  const out: BudgetAlert[] = [];
+  for (const status of budgets) {
+    if (status.budgetMinor <= 0n) continue;
+    const percent = Number((status.actualMinor * 100n) / status.budgetMinor);
+    if (percent < thresholdPercent) continue;
+    out.push({
+      status,
+      percent,
+      level: status.overageMinor > 0n ? "over" : "near",
+    });
+  }
+  return out.sort((a, b) => b.percent - a.percent);
+}
+
+export type TagTotal = {
+  tag: string;
+  expenseMinor: bigint;
+  expenseDisplay: string;
+  count: number;
+  partial: boolean;
+};
+
+/** Expense totals per tag for one month, in the reporting currency. */
+export function selectTagTotals(
+  entries: LedgerEntryRow[],
+  month: string,
+  rate: { pkrMinorPerUsd: bigint } | { missing: true },
+  reportingCurrency: Currency,
+): TagTotal[] {
+  const from = monthFirstDay(month);
+  const to = monthLastDay(month);
+  const buckets = new Map<
+    string,
+    { tag: string; expenseMinor: bigint; count: number; partial: boolean }
+  >();
+
+  for (const entry of entries) {
+    if (entry.voidedAt != null || entry.kind !== "expense") continue;
+    if (entry.occurredOn < from || entry.occurredOn > to) continue;
+    if (!entry.tags || entry.tags.length === 0) continue;
+
+    let amount = entry.amountMinor;
+    let partial = false;
+    if (entry.currency !== reportingCurrency) {
+      if ("missing" in rate) {
+        partial = true;
+        amount = 0n;
+      } else {
+        amount = convertMinor(
+          entry.amountMinor,
+          entry.currency,
+          reportingCurrency,
+          rate.pkrMinorPerUsd,
+        );
+      }
+    }
+
+    for (const tag of entry.tags) {
+      const key = tag.toLowerCase();
+      const bucket = buckets.get(key) ?? {
+        tag,
+        expenseMinor: 0n,
+        count: 0,
+        partial: false,
+      };
+      bucket.expenseMinor += amount;
+      bucket.count += 1;
+      bucket.partial = bucket.partial || partial;
+      buckets.set(key, bucket);
+    }
+  }
+
+  return [...buckets.values()]
+    .sort((a, b) => (a.expenseMinor === b.expenseMinor ? 0 : a.expenseMinor > b.expenseMinor ? -1 : 1))
+    .map((bucket) => ({
+      ...bucket,
+      expenseDisplay: formatMinor(bucket.expenseMinor, reportingCurrency),
+    }));
+}
+
+export type FrequentExpense = {
+  description: string;
+  amountMinor: bigint;
+  currency: Currency;
+  categoryId: string;
+  accountId: string;
+  count: number;
+  display: string;
+};
+
+/** The expenses the owner repeats most, ready for one-tap chips. */
+export function selectFrequentExpenses(
+  entries: LedgerEntryRow[],
+  today: string,
+  days = 90,
+  limit = 5,
+): FrequentExpense[] {
+  const [y, m, d] = today.split("-").map(Number);
+  const cutoff = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) - days));
+  const from = `${cutoff.getUTCFullYear()}-${String(
+    cutoff.getUTCMonth() + 1,
+  ).padStart(2, "0")}-${String(cutoff.getUTCDate()).padStart(2, "0")}`;
+
+  const buckets = new Map<string, FrequentExpense>();
+  for (const entry of entries) {
+    if (entry.voidedAt != null || entry.kind !== "expense") continue;
+    if (entry.occurredOn < from || entry.occurredOn > today) continue;
+    const description = entry.note?.trim();
+    if (!description || !entry.categoryId) continue;
+    const key = `${description.toLowerCase()}|${entry.amountMinor}|${entry.categoryId}`;
+    const bucket = buckets.get(key);
+    if (bucket) {
+      bucket.count += 1;
+      continue;
+    }
+    buckets.set(key, {
+      description,
+      amountMinor: entry.amountMinor,
+      currency: entry.currency,
+      categoryId: entry.categoryId,
+      accountId: entry.accountId,
+      count: 1,
+      display: formatMinor(entry.amountMinor, entry.currency),
+    });
+  }
+
+  return [...buckets.values()]
+    .sort((a, b) => {
+      if (a.count !== b.count) return b.count - a.count;
+      return a.amountMinor > b.amountMinor ? -1 : 1;
+    })
+    .slice(0, limit);
 }
 
 function shortMonth(month: string): string {

@@ -48,6 +48,7 @@ async function createLedgerEntry(
     amountMinor: bigint;
     occurredOn: string;
     note?: string | null;
+    tags?: string[];
     baseVersion?: number;
   },
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
@@ -75,6 +76,7 @@ async function createLedgerEntry(
     currency: (account as { currency: string }).currency,
     occurred_on: input.occurredOn,
     note: input.note?.trim() ? input.note.trim() : null,
+    tags: input.tags ?? [],
     version: input.baseVersion ?? 1,
   });
   if (error) return { ok: false, error: error.message };
@@ -90,6 +92,7 @@ export async function createExpense(
     amountMinor: bigint;
     occurredOn: string;
     note?: string | null;
+    tags?: string[];
     baseVersion?: number;
   },
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
@@ -112,10 +115,86 @@ export async function createIncome(
     amountMinor: bigint;
     occurredOn: string;
     note?: string | null;
+    tags?: string[];
     baseVersion?: number;
   },
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   return createLedgerEntry(supabase, { ...input, kind: "income" });
+}
+
+export async function createRecurringRule(
+  supabase: Supabase,
+  input: {
+    accountId: string;
+    categoryId: string;
+    description: string;
+    amountMinor: bigint;
+    dayOfMonth: number;
+    startOn: string;
+  },
+): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  if (input.amountMinor <= 0n) return { ok: false, error: "Amount must be positive." };
+  const day = Math.trunc(input.dayOfMonth);
+  if (day < 1 || day > 31) return { ok: false, error: "Pick a day from 1 to 31." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startOn)) {
+    return { ok: false, error: "Pick a start date." };
+  }
+  const user = await currentUserId(supabase);
+  if (!user.ok) return user;
+
+  const { data: account, error: accountError } = await supabase
+    .from("accounts")
+    .select("currency")
+    .eq("id", input.accountId)
+    .single();
+  if (accountError || !account) {
+    return { ok: false, error: accountError?.message ?? "Account not found." };
+  }
+
+  const id = uuid();
+  const { error } = await supabase.from("recurring_expenses").insert({
+    id,
+    owner_id: user.id,
+    account_id: input.accountId,
+    category_id: input.categoryId,
+    description: input.description.trim() || null,
+    amount_minor: input.amountMinor.toString(),
+    currency: (account as { currency: string }).currency,
+    day_of_month: day,
+    start_on: input.startOn,
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, id };
+}
+
+export async function setRecurringRuleActive(
+  supabase: Supabase,
+  ruleId: string,
+  active: boolean,
+  baseVersion: number,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { data, error } = await supabase
+    .from("recurring_expenses")
+    .update({ active, version: baseVersion + 1 })
+    .eq("id", ruleId)
+    .eq("version", baseVersion)
+    .select("id")
+    .maybeSingle();
+  if (error) return { ok: false, error: error.message };
+  if (!data) return { ok: false, error: "Version conflict." };
+  return { ok: true };
+}
+
+export async function deleteRecurringRule(
+  supabase: Supabase,
+  ruleId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { error } = await supabase
+    .from("recurring_expenses")
+    .delete()
+    .eq("id", ruleId);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function createAccount(

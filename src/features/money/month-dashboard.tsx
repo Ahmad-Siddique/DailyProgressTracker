@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/page-chrome";
 import {
   formatBudgetStatus,
+  selectBudgetAlerts,
   selectBudgetStatus,
   selectCategorySpending,
   selectDailyExpense,
@@ -18,6 +19,7 @@ import {
   selectMonthlyCashflow,
   selectMonthlyHistory,
 } from "./selectors";
+import { SpendingHeatmap, SpendingSparkline } from "./spending-charts";
 import type { MoneyData } from "./types";
 
 function monthName(month: string): string {
@@ -118,6 +120,7 @@ export function MonthDashboard({
       ),
     );
   const budgetByCategory = new Map(budgets.map((b) => [b.categoryId, b]));
+  const alerts = selectBudgetAlerts(budgets);
   const insights = selectMoneyInsights({
     spending,
     budgets,
@@ -129,20 +132,6 @@ export function MonthDashboard({
     current && current.incomeMinor > 0n
       ? Number((current.netMinor * 10000n) / current.incomeMinor) / 100
       : null;
-
-  const maxDay = daily.points.reduce(
-    (max, p) => (p.expenseMinor > max ? p.expenseMinor : max),
-    0n,
-  );
-  const peakDay = daily.points.reduce(
-    (best, p) => (p.expenseMinor > best.expenseMinor ? p : best),
-    daily.points[0] ?? {
-      date: "",
-      day: 0,
-      expenseMinor: 0n,
-      expenseDisplay: "",
-    },
-  );
 
   return (
     <div className="space-y-8">
@@ -186,6 +175,45 @@ export function MonthDashboard({
           </p>
         ) : null}
       </PageSection>
+
+      {alerts.length > 0 ? (
+        <PageSection title="Budget watch">
+          <SurfaceCard className="space-y-2">
+            {alerts.map((alert) => {
+              const f = formatBudgetStatus(alert.status);
+              return (
+                <button
+                  key={alert.status.categoryId}
+                  type="button"
+                  onClick={() => onSelectCategory(alert.status.categoryId)}
+                  className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 px-3 py-2 text-left text-sm transition-colors hover:bg-muted/40"
+                >
+                  <span className="font-medium">
+                    {alert.status.categoryName}
+                  </span>
+                  <span
+                    className={
+                      alert.level === "over"
+                        ? "text-destructive"
+                        : "text-foreground"
+                    }
+                  >
+                    {alert.percent}% used
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      {alert.level === "over"
+                        ? `${f.overageDisplay} over`
+                        : `${f.remainingDisplay} left`}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+            <p className="text-xs text-muted-foreground">
+              A category warns you from 80% of its budget.
+            </p>
+          </SurfaceCard>
+        </PageSection>
+      ) : null}
 
       <PageSection title="Where the money went">
         {spending.byCategory.length === 0 ? (
@@ -254,40 +282,19 @@ export function MonthDashboard({
           {daily.points.length === 0 ? (
             <EmptyState message="No days in this month." />
           ) : (
-            <>
-              <div
-                role="img"
-                aria-label={`Daily spending for ${monthName(month)}. Highest day ${
-                  peakDay.date
-                } at ${peakDay.expenseDisplay}.`}
-                className="flex h-28 items-end gap-[2px]"
-              >
-                {daily.points.map((point) => {
-                  const height =
-                    maxDay === 0n
-                      ? 0
-                      : Number((point.expenseMinor * 100n) / maxDay);
-                  return (
-                    <div
-                      key={point.date}
-                      title={`${point.date}: ${point.expenseDisplay}`}
-                      className="min-w-0 flex-1 rounded-t-sm bg-primary/70"
-                      style={{ height: `${Math.max(height, point.expenseMinor > 0n ? 6 : 2)}%` }}
-                    />
-                  );
-                })}
-              </div>
-              <div className="mt-2 flex justify-between text-xs text-muted-foreground">
-                <span>{month}-01</span>
-                <span>Highest: {peakDay.expenseDisplay}</span>
-                <span>{daily.points.at(-1)?.date}</span>
-              </div>
-            </>
+            <SpendingHeatmap
+              daily={daily}
+              today={data.today}
+              monthName={monthName(month)}
+            />
           )}
         </SurfaceCard>
       </PageSection>
 
       <PageSection title="Recent months">
+        <SurfaceCard>
+          <SpendingSparkline months={monthHistory} />
+        </SurfaceCard>
         <SurfaceCard className="overflow-x-auto p-0">
           <table className="w-full text-sm">
             <thead>

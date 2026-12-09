@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useSessionState } from "@/lib/supabase/use-session-ready";
 import { loadTodayData } from "@/features/today/load-today-data";
+import { TodayPulse } from "@/features/today/today-pulse";
 import { useProfileQuery } from "@/features/profile/profile-query";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,14 +23,15 @@ export function TodayView() {
   const sessionState = useSessionState();
   const profileQuery = useProfileQuery();
   const timezone = profileQuery.data?.timezone ?? "Asia/Karachi";
+  const reportingCurrency = profileQuery.data?.reportingCurrency ?? "PKR";
 
   const { data, error, refetch, isFetching } = useQuery({
-    queryKey: ["today", timezone],
+    queryKey: ["today", timezone, reportingCurrency],
     enabled: sessionState === "authed",
     retry: 1,
     queryFn: async () => {
       const supabase = createClient();
-      return loadTodayData(supabase, timezone);
+      return loadTodayData(supabase, timezone, reportingCurrency);
     },
   });
 
@@ -98,6 +100,12 @@ export function TodayView() {
       <PageHeader
         title="Today"
         description={data.today}
+      />
+
+      <TodayPulse
+        counts={data.pulse.counts}
+        safe={data.pulse.safe}
+        savingsCount={data.pulse.savingsCount}
       />
 
       {data.overdue.length > 0 ? (

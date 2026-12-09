@@ -26,6 +26,20 @@ export type MoneyBudget = {
   version: number;
 };
 
+export type MoneyRecurring = {
+  id: string;
+  accountId: string;
+  categoryId: string;
+  description: string | null;
+  amountMinor: bigint;
+  currency: "PKR" | "USD";
+  dayOfMonth: number;
+  startOn: string;
+  active: boolean;
+  lastPostedOn: string | null;
+  version: number;
+};
+
 export type MoneyData = {
   accounts: MoneyAccount[];
   categories: CategoryRow[];
@@ -34,6 +48,7 @@ export type MoneyData = {
   rates: FxRateRow[];
   funds: SavingsFundRow[];
   savingsEntries: SavingsEntryRow[];
+  recurring: MoneyRecurring[];
   monthKey: string;
   today: string;
   reportingCurrency: "PKR" | "USD";

@@ -184,6 +184,11 @@ function BudgetField({
   );
 }
 
+function usedPercent(status: NonNullable<BudgetItem["status"]>): number | null {
+  if (status.budgetMinor <= 0n) return null;
+  return Number((status.actualMinor * 100n) / status.budgetMinor);
+}
+
 function BudgetRow({
   item,
   month,
@@ -196,6 +201,7 @@ function BudgetRow({
   onSaved: () => void;
 }) {
   const status = item.status;
+  const percent = status ? usedPercent(status) : null;
   return (
     <tr data-testid="budget-item" className="border-b border-border/40 last:border-0">
       <td className="px-3 py-2">
@@ -226,6 +232,15 @@ function BudgetRow({
         ) : (
           <span className="text-muted-foreground">—</span>
         )}
+        {percent != null ? (
+          <span
+            className={`mt-0.5 block text-xs ${
+              percent >= 80 ? "text-destructive" : "text-muted-foreground"
+            }`}
+          >
+            {percent}% used
+          </span>
+        ) : null}
       </td>
     </tr>
   );
@@ -264,6 +279,17 @@ function BudgetCard({
         ) : (
           "No budget set"
         )}
+        {status ? (
+          <span
+            className={`ml-1 ${
+              usedPercent(status) != null && usedPercent(status)! >= 80
+                ? "text-destructive"
+                : ""
+            }`}
+          >
+            · {usedPercent(status) ?? 0}% used
+          </span>
+        ) : null}
       </p>
       <BudgetField
         item={item}

@@ -392,9 +392,31 @@ export interface Database {
           currency: "PKR" | "USD";
           occurred_on: string;
           note: string | null;
+          tags: string[];
+          recurring_id: string | null;
           voided_at: string | null;
           transfer_group_id: string | null;
           transfer_leg: "out" | "in" | null;
+          version: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+      };
+      recurring_expenses: {
+        Row: {
+          id: string;
+          owner_id: string;
+          account_id: string;
+          category_id: string;
+          description: string | null;
+          amount_minor: string;
+          currency: "PKR" | "USD";
+          day_of_month: number;
+          start_on: string;
+          active: boolean;
+          last_posted_on: string | null;
           version: number;
           created_at: string;
           updated_at: string;

@@ -18,6 +18,15 @@ export function roundHalfAwayFromZero(
   return sign * ((abs + half) / divisor);
 }
 
+/** Plain amount for an input box: 125000n becomes "1250.00". */
+export function formatMinorInput(amountMinor: bigint): string {
+  const negative = amountMinor < 0n;
+  const abs = negative ? -amountMinor : amountMinor;
+  const major = abs / 100n;
+  const cents = (abs % 100n).toString().padStart(2, "0");
+  return `${negative ? "-" : ""}${major.toString()}.${cents}`;
+}
+
 /** Converts minor units once using a PKR-per-USD rate stored as paisa per dollar. */
 export function convertMinor(
   amountMinor: bigint,

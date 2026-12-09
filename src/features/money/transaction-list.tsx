@@ -12,7 +12,12 @@ import {
 } from "@/components/ui/page-chrome";
 import { localDayLabel } from "@/lib/clock";
 import { voidEntry } from "./api";
-import { formatMinor, type LedgerEntryRow } from "./selectors";
+import {
+  formatMinor,
+  selectFxRateForMonth,
+  selectTagTotals,
+  type LedgerEntryRow,
+} from "./selectors";
 import type { MoneyData } from "./types";
 
 function monthName(month: string): string {
@@ -37,6 +42,7 @@ export function TransactionList({
   const queryClient = useQueryClient();
   const [kind, setKind] = React.useState<"all" | "expense" | "income">("all");
   const [query, setQuery] = React.useState("");
+  const [tagFilter, setTagFilter] = React.useState<string | null>(null);
   const [visible, setVisible] = React.useState(20);
   const [status, setStatus] = React.useState<string | null>(null);
 
@@ -45,6 +51,14 @@ export function TransactionList({
   );
   const accountName = new Map(
     data.accounts.map((account) => [account.id, account.name]),
+  );
+
+  const rate = selectFxRateForMonth(data.rates, month);
+  const tagTotals = selectTagTotals(
+    data.ledger,
+    month,
+    rate,
+    data.reportingCurrency,
   );
 
   const search = query.trim().toLowerCase();
@@ -61,6 +75,11 @@ export function TransactionList({
         : "";
       return `${e.note ?? ""} ${category}`.toLowerCase().includes(search);
     })
+    .filter(
+      (e) =>
+        tagFilter == null ||
+        (e.tags ?? []).some((tag) => tag.toLowerCase() === tagFilter),
+    )
     .sort((a, b) => b.occurredOn.localeCompare(a.occurredOn));
 
   const shown = rows.slice(0, visible);
@@ -126,6 +145,45 @@ export function TransactionList({
         />
       </div>
 
+      {tagTotals.length > 0 ? (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">Tags</span>
+          {tagTotals.map((total) => {
+            const key = total.tag.toLowerCase();
+            const active = tagFilter === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                data-testid="tag-chip"
+                aria-pressed={active}
+                onClick={() => setTagFilter(active ? null : key)}
+                className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                  active
+                    ? "border-primary/50 bg-accent text-accent-foreground"
+                    : "border-border/80 bg-muted/60 hover:bg-muted"
+                }`}
+              >
+                {total.tag}
+                <span className="ml-1.5 text-muted-foreground">
+                  {total.expenseDisplay}
+                  {total.partial ? " ·" : ""}
+                </span>
+              </button>
+            );
+          })}
+          {tagFilter ? (
+            <button
+              type="button"
+              className="text-xs text-muted-foreground underline"
+              onClick={() => setTagFilter(null)}
+            >
+              Clear tag
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {groups.length === 0 ? (
         <EmptyState className="mt-2" message="No entries match." />
       ) : (
@@ -163,6 +221,22 @@ export function TransactionList({
                         <p className="truncate text-xs text-muted-foreground">
                           {meta}
                         </p>
+                        {entry.tags && entry.tags.length > 0 ? (
+                          <span className="mt-1 flex flex-wrap gap-1">
+                            {entry.tags.map((tag) => (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() =>
+                                  setTagFilter(tag.toLowerCase())
+                                }
+                                className="rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[0.65rem] text-muted-foreground"
+                              >
+                                {tag}
+                              </button>
+                            ))}
+                          </span>
+                        ) : null}
                       </div>
                       <div className="flex items-center gap-2 tabular-nums">
                         <span>

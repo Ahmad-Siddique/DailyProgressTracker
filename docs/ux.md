@@ -12,6 +12,10 @@ At `<768px` a bottom tab bar lists Today, Board, Goals, and Money. Review, Expor
 
 The command palette opens from a header button. Cmd/Ctrl+K also opens it, except while focus is in an input, textarea, select, or contenteditable (A-13). Single-key shortcuts follow the same rule. Palette actions navigate, open Quick Add, and open AI. Choosing an action moves focus to the destination.
 
+### Today
+
+Today opens with a pulse card. A ring shows the share of today's tasks that are done, with the count. One line states the mandatory tasks done, and one the savings deposits this month. The card also shows Safe to spend today: the budget left for the month divided by the days left, including today. A month without a budget shows a link to Money instead.
+
 ### Global states
 
 | State | What the owner sees |
@@ -118,3 +122,5 @@ The command palette reads route names and record titles already loaded for searc
 10. Given a keyboard-only session, when the owner moves from the header through Quick Add to Save, then each step has a visible focus ring.
 11. Given system theme and an OS dark preference, when the app loads, then the document uses the dark theme.
 12. Given a void confirmation, when the owner cancels, then the ledger row stays posted.
+13. Given two tasks today and one done, when Today opens, then the ring shows 50% and the count 1/2.
+14. Given no budget for the month, when Today opens, then Safe to spend shows a link to Money.

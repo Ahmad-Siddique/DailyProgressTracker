@@ -11,14 +11,15 @@ import {
   selectFxRateForMonth,
   selectMonthlyHistory,
   shiftMonthKey,
-  type LedgerEntryRow,
 } from "./selectors";
 import { MonthDashboard } from "./month-dashboard";
+import { mapFxRateRow, mapLedgerRow } from "./rows";
 import { EntryForm } from "./entry-form";
 import { FxRateCard } from "./fx-rate-card";
 import { BudgetGrid } from "./budget-grid";
 import { TransactionList } from "./transaction-list";
 import { CategoryManager } from "./category-manager";
+import { RecurringCard } from "./recurring-card";
 import type { MoneyData } from "./types";
 import {
   formatSavingsPlan,
@@ -37,22 +38,6 @@ import {
   PageSection,
   SurfaceCard,
 } from "@/components/ui/page-chrome";
-
-function mapLedger(row: Record<string, unknown>): LedgerEntryRow {
-  return {
-    id: String(row.id),
-    accountId: String(row.account_id),
-    categoryId: row.category_id ? String(row.category_id) : null,
-    kind: row.kind as LedgerEntryRow["kind"],
-    amountMinor: BigInt(String(row.amount_minor)),
-    currency: row.currency as LedgerEntryRow["currency"],
-    occurredOn: String(row.occurred_on),
-    voidedAt: row.voided_at ? String(row.voided_at) : null,
-    transferLeg: (row.transfer_leg as LedgerEntryRow["transferLeg"]) ?? null,
-    note: row.note ? String(row.note) : null,
-    version: Number(row.version ?? 1),
-  };
-}
 
 function monthLong(month: string): string {
   const [y, m] = month.split("-").map(Number);
@@ -91,6 +76,7 @@ export function MoneyView() {
         { data: rates },
         { data: funds },
         { data: savingsEntries },
+        { data: recurring },
       ] = await Promise.all([
         supabase.from("accounts").select("*").is("archived_at", null),
         supabase.from("categories").select("*"),
@@ -101,6 +87,10 @@ export function MoneyView() {
         supabase.from("fx_rates").select("*"),
         supabase.from("savings_funds").select("*").is("archived_at", null),
         supabase.from("savings_entries").select("*"),
+        supabase
+          .from("recurring_expenses")
+          .select("*")
+          .order("created_at", { ascending: true }),
       ]);
 
       const clock = ownerClock({ timezone: ownerTz }, new Date());
@@ -131,7 +121,7 @@ export function MoneyView() {
         }),
         categories: mappedCategories,
         ledger: (ledger ?? []).map((row) =>
-          mapLedger(row as Record<string, unknown>),
+          mapLedgerRow(row as Record<string, unknown>),
         ),
         budgets: (budgets ?? []).map((row) => {
           const b = row as Record<string, unknown>;
@@ -147,14 +137,9 @@ export function MoneyView() {
             version: Number(b.version ?? 1),
           };
         }),
-        rates: (rates ?? []).map((row) => {
-          const r = row as Record<string, unknown>;
-          return {
-            id: String(r.id),
-            effectiveOn: String(r.effective_on),
-            pkrMinorPerUsd: BigInt(String(r.pkr_minor_per_usd)),
-          };
-        }),
+        rates: (rates ?? []).map((row) =>
+          mapFxRateRow(row as Record<string, unknown>),
+        ),
         funds: (funds ?? []).map((f) => {
           const row = f as Record<string, unknown>;
           return {
@@ -178,6 +163,24 @@ export function MoneyView() {
             kind: row.kind as "contribution" | "withdrawal" | "release",
             amountMinor: BigInt(String(row.amount_minor)),
             occurredOn: String(row.occurred_on),
+          };
+        }),
+        recurring: (recurring ?? []).map((entry) => {
+          const row = entry as Record<string, unknown>;
+          return {
+            id: String(row.id),
+            accountId: String(row.account_id),
+            categoryId: String(row.category_id),
+            description: row.description ? String(row.description) : null,
+            amountMinor: BigInt(String(row.amount_minor)),
+            currency: row.currency as "PKR" | "USD",
+            dayOfMonth: Number(row.day_of_month),
+            startOn: String(row.start_on),
+            active: row.active !== false,
+            lastPostedOn: row.last_posted_on
+              ? String(row.last_posted_on)
+              : null,
+            version: Number(row.version ?? 1),
           };
         }),
         monthKey: clock.monthKey,
@@ -342,6 +345,7 @@ export function MoneyView() {
       />
 
       <EntryForm data={data} month={activeMonth} onSaved={invalidate} />
+      <RecurringCard data={data} onSaved={invalidate} />
       <FxRateCard data={data} />
       <BudgetGrid
         data={data}
