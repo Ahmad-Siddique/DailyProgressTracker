@@ -4,11 +4,13 @@ import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   EmptyState,
   PageSection,
   SurfaceCard,
 } from "@/components/ui/page-chrome";
+import { localDayLabel } from "@/lib/clock";
 import { voidEntry } from "./api";
 import { formatMinor, type LedgerEntryRow } from "./selectors";
 import type { MoneyData } from "./types";
@@ -34,6 +36,7 @@ export function TransactionList({
 }) {
   const queryClient = useQueryClient();
   const [kind, setKind] = React.useState<"all" | "expense" | "income">("all");
+  const [query, setQuery] = React.useState("");
   const [visible, setVisible] = React.useState(20);
   const [status, setStatus] = React.useState<string | null>(null);
 
@@ -44,13 +47,29 @@ export function TransactionList({
     data.accounts.map((account) => [account.id, account.name]),
   );
 
+  const search = query.trim().toLowerCase();
   const rows = data.ledger
     .filter((e) => e.occurredOn.startsWith(month) && e.voidedAt == null)
     .filter((e) => kind === "all" || e.kind === kind)
     .filter(
       (e) => !selectedCategoryId || e.categoryId === selectedCategoryId,
     )
+    .filter((e) => {
+      if (!search) return true;
+      const category = e.categoryId
+        ? (categoryName.get(e.categoryId) ?? "")
+        : "";
+      return `${e.note ?? ""} ${category}`.toLowerCase().includes(search);
+    })
     .sort((a, b) => b.occurredOn.localeCompare(a.occurredOn));
+
+  const shown = rows.slice(0, visible);
+  const groups: { date: string; rows: LedgerEntryRow[] }[] = [];
+  for (const entry of shown) {
+    const last = groups.at(-1);
+    if (last && last.date === entry.occurredOn) last.rows.push(entry);
+    else groups.push({ date: entry.occurredOn, rows: [entry] });
+  }
 
   async function voidRow(entry: LedgerEntryRow) {
     if (!window.confirm("Void this transaction? It stays in history but is excluded from totals.")) {
@@ -97,63 +116,77 @@ export function TransactionList({
         </span>
       </div>
 
-      {rows.length === 0 ? (
+      <div className="mt-2">
+        <Input
+          aria-label="Search transactions"
+          type="search"
+          placeholder="Search description or category"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+
+      {groups.length === 0 ? (
         <EmptyState className="mt-2" message="No entries match." />
       ) : (
         <SurfaceCard className="mt-2 p-0">
-          <ul>
-            {rows.slice(0, visible).map((entry) => {
-              const category =
-                entry.categoryId != null
-                  ? (categoryName.get(entry.categoryId) ?? "Uncategorized")
-                  : entry.kind === "transfer"
-                    ? "Transfer"
-                    : "Uncategorized";
-              const sign =
-                entry.kind === "expense"
-                  ? "-"
-                  : entry.kind === "income"
-                    ? "+"
-                    : "";
-              return (
-                <li
-                  key={entry.id}
-                  className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 px-3 py-2 text-sm last:border-0"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">
-                      {category}
-                      <span className="ml-2 text-xs font-normal text-muted-foreground">
-                        {entry.occurredOn} ·{" "}
-                        {accountName.get(entry.accountId) ?? "Account"}
-                      </span>
-                    </p>
-                    {entry.note ? (
-                      <p className="truncate text-xs text-muted-foreground">
-                        {entry.note}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="flex items-center gap-2 tabular-nums">
-                    <span>
-                      {sign}
-                      {formatMinor(entry.amountMinor, entry.currency)}
-                    </span>
-                    {entry.kind !== "transfer" ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void voidRow(entry)}
-                      >
-                        Void
-                      </Button>
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          {groups.map((group) => (
+            <div key={group.date}>
+              <p className="border-b border-border/40 bg-muted/40 px-3 py-1.5 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                {localDayLabel(group.date, data.today)}
+              </p>
+              <ul>
+                {group.rows.map((entry) => {
+                  const category =
+                    entry.categoryId != null
+                      ? (categoryName.get(entry.categoryId) ?? "Uncategorized")
+                      : entry.kind === "transfer"
+                        ? "Transfer"
+                        : "Uncategorized";
+                  const account = accountName.get(entry.accountId) ?? "Account";
+                  const note = entry.note?.trim() ?? "";
+                  const title = note || category;
+                  const meta = note ? `${category} · ${account}` : account;
+                  const sign =
+                    entry.kind === "expense"
+                      ? "-"
+                      : entry.kind === "income"
+                        ? "+"
+                        : "";
+                  return (
+                    <li
+                      key={entry.id}
+                      className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 px-3 py-2 text-sm last:border-0"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{title}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {meta}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 tabular-nums">
+                        <span>
+                          {sign}
+                          {formatMinor(entry.amountMinor, entry.currency)}
+                        </span>
+                        {entry.kind !== "transfer" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="text-xs text-muted-foreground"
+                            onClick={() => void voidRow(entry)}
+                          >
+                            Void
+                          </Button>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
         </SurfaceCard>
       )}
 

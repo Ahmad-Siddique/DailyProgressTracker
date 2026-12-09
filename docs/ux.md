@@ -35,7 +35,7 @@ One Quick Add control is available from every primary screen. The kinds are task
 | Kind | Essential fields | Remembered defaults |
 | --- | --- | --- |
 | Task | Title. Optional date and time after parse preview. | None. |
-| Expense | Amount, category, account. | Last valid category and account for that kind of entry. |
+| Expense | Amount, category, account. Optional description and Today or Yesterday. | Last valid category and account for that kind of entry. |
 | Goal item | Goal, title. | Current goal when opened from a goal. |
 | Contribution | Fund, amount. Currency is the fund currency, shown as text. | Last fund. |
 

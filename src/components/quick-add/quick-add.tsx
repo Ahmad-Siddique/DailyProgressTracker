@@ -12,7 +12,7 @@ import { createGoalItem, fetchGoals } from "@/features/goals/api";
 import { createExpense, loadExpenseDefaults } from "@/features/money/api";
 import { createContribution } from "@/features/savings/api";
 import { taskTimePreviewSentence, parseTaskTime } from "@/lib/task-parse";
-import { ownerClock } from "@/lib/clock";
+import { ownerClock, shiftLocalDate } from "@/lib/clock";
 import { readCachedProfile } from "@/features/profile/profile-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +40,8 @@ export function QuickAdd({
   const [status, setStatus] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [amount, setAmount] = React.useState("");
+  const [expenseNote, setExpenseNote] = React.useState("");
+  const [expenseDate, setExpenseDate] = React.useState("");
   const [accountId, setAccountId] = React.useState("");
   const [categoryId, setCategoryId] = React.useState("");
   const [fundId, setFundId] = React.useState("");
@@ -52,6 +54,18 @@ export function QuickAdd({
   const [funds, setFunds] = React.useState<{ id: string; name: string }[]>([]);
   const panelRef = React.useRef<HTMLDivElement>(null);
 
+  // Read on each open, so the Today and Yesterday chips can never show a
+  // stale date or an empty one.
+  const qaToday = React.useMemo(() => {
+    if (!open) return "";
+    const tz = readCachedProfile()?.timezone ?? "Asia/Karachi";
+    return ownerClock({ timezone: tz }, new Date()).localDate;
+  }, [open]);
+
+  React.useEffect(() => {
+    if (!open) setExpenseDate("");
+  }, [open]);
+
   useOverlayBehavior({
     active: open,
     onClose: () => setOpen(false),
@@ -63,7 +77,8 @@ export function QuickAdd({
       open &&
       ((kind === "task" && title.trim() !== "") ||
         (kind === "goal_item" && title.trim() !== "") ||
-        (kind === "expense" && amount.trim() !== "") ||
+        (kind === "expense" &&
+          (amount.trim() !== "" || expenseNote.trim() !== "")) ||
         (kind === "contribution" && amount.trim() !== ""));
     setQuickAddDirty(dirty);
     return () => setQuickAddDirty(false);
@@ -195,10 +210,12 @@ export function QuickAdd({
           return;
         }
         const minor = BigInt(Math.round(parsed * 100));
+        const saveDate = expenseDate || today;
+        const note = expenseNote.trim() || null;
         if (!navigator.onLine) {
           const uid =
             userId ??
-            (await supabase.auth.getUser()).data.user?.id ??
+            (await supabase.auth.getSession()).data.session?.user.id ??
             null;
           if (!uid) {
             setStatus("Not signed in.");
@@ -212,7 +229,8 @@ export function QuickAdd({
               accountId,
               categoryId,
               amountMinor: minor.toString(),
-              occurredOn: today,
+              occurredOn: saveDate,
+              note,
             },
           });
           setStatus("Queued — waiting to save.");
@@ -222,7 +240,8 @@ export function QuickAdd({
           accountId,
           categoryId,
           amountMinor: minor,
-          occurredOn: today,
+          occurredOn: saveDate,
+          note,
         });
         if (!result.ok) {
           setStatus(result.error);
@@ -230,6 +249,8 @@ export function QuickAdd({
         }
         await queryClient.invalidateQueries({ queryKey: ["money"] });
         setAmount("");
+        setExpenseNote("");
+        setExpenseDate("");
         setOpen(false);
       } else if (kind === "contribution") {
         const tz = readCachedProfile()?.timezone ?? "Asia/Karachi";
@@ -355,6 +376,44 @@ export function QuickAdd({
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                   />
+                  <Label htmlFor="qa-note">Description (optional)</Label>
+                  <Input
+                    id="qa-note"
+                    maxLength={120}
+                    autoComplete="off"
+                    placeholder="e.g. Chai and samosa"
+                    value={expenseNote}
+                    onChange={(e) => setExpenseNote(e.target.value)}
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs text-muted-foreground">
+                      When
+                    </span>
+                    {[
+                      { label: "Today", value: qaToday },
+                      { label: "Yesterday", value: shiftLocalDate(qaToday, -1) },
+                    ]
+                      .filter((chip) => chip.value !== "")
+                      .map((chip) => {
+                        const active =
+                          (expenseDate || qaToday) === chip.value;
+                        return (
+                          <button
+                            key={chip.label}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setExpenseDate(chip.value)}
+                            className={`db-tap-y rounded-full border px-3 py-1 text-xs transition-colors ${
+                              active
+                                ? "border-primary/50 bg-accent text-accent-foreground"
+                                : "border-border/80 bg-muted/60"
+                            }`}
+                          >
+                            {chip.label}
+                          </button>
+                        );
+                      })}
+                  </div>
                   <Label htmlFor="qa-cat">Category</Label>
                   <select
                     id="qa-cat"

@@ -14,9 +14,9 @@ Each account shows name, currency, opening balance, and derived balance from `se
 
 ### Ledger
 
-The transaction list is scoped to the selected month, newest first, with kind and category filters and a show-more control. Rows show date, kind, account, category when present, native amount, and Voided when voided. Empty filter result: "No entries match."
+The transaction list is scoped to the selected month, newest first, and grouped by day with Today, Yesterday, and dated headers. It has kind and category filters, a search box on the description and category, and a show-more control. A row shows the description as its title, or the category when there is no description, then the category and account, and the native amount. Voided rows stay in the list. Empty result, including an empty search: "No entries match."
 
-The entry form creates an expense or income: amount, category, account, date, and optional note. The date defaults to today for the current month and the first day for any other month. Expense/income, category, and account defaults are remembered after a successful save. Categories can be created inline and archived from the category manager. Transfer and void have their own forms. A voided row stays in the list.
+The entry form creates an expense or income: an optional description, amount, category, account, and an optional date. The date defaults to today for the current month and the first day for any other month. A cleared date saves the owner's today, and the Today and Yesterday chips set it in one tap. A summary line shows kind, amount, category, and date before the save. The description is stored in `note`, trimmed, and null when empty; descriptions already in the ledger are offered as suggestions. Expense/income, category, and account defaults are remembered after a successful save. Categories can be created inline and archived from the category manager. Transfer and void have their own forms. A voided row stays in the list.
 
 ### Transfer form
 
@@ -168,3 +168,6 @@ Offline money edits queue with the base version (`docs/pwa.md`). A version misma
 10. Given two devices editing the same expense, when the older version submits, then the UI shows a conflict and the server amount is the newer save.
 11. Given an expense note that starts with `=`, when the ledger CSV is built, then that cell is prefixed with `'`.
 12. Given Quick Add expense, when it saves, then the next expense form shows the same category and account.
+13. Given an expense with no description and a cleared date, when it saves, then `note` is null and `occurred_on` is the owner's today.
+14. Given two expenses on the same day, when the list renders that month, then both rows sit under one day header, and a search on one description shows only that row.
+15. Given Quick Add expense with a description and Yesterday, when it saves, then the ledger row carries that `note` and yesterday's `occurred_on`.

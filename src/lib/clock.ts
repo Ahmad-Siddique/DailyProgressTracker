@@ -42,6 +42,20 @@ export function shiftLocalDate(localDate: string, days: number): string {
   return `${utc.getUTCFullYear()}-${pad2(utc.getUTCMonth() + 1)}-${pad2(utc.getUTCDate())}`;
 }
 
+/** "Today", "Yesterday", or "Wed, 3 Dec" for a wall date. */
+export function localDayLabel(localDate: string, today: string): string {
+  if (!localDate || localDate === today) return "Today";
+  if (localDate === shiftLocalDate(today, -1)) return "Yesterday";
+  const [y, m, d] = localDate.split("-").map(Number);
+  if (!y || !m || !d) return localDate;
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
 /** Owner-local calendar date for an event instant, or null when unparseable. */
 export function localDateInTimezone(
   instant: string | Date,

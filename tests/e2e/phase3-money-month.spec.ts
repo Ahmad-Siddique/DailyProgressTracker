@@ -65,9 +65,12 @@ test.describe("Phase 3 money month view", () => {
       await form.getByLabel("Amount").fill("123.45");
       await form.getByLabel("Category").selectOption({ label: categoryName });
       await form.getByLabel("Account").selectOption({ index: 0 });
-      await form.getByLabel("Note (optional)").fill(`${note} expense`);
+      await form.getByLabel("Description (optional)").fill(`${note} expense`);
       await form.getByRole("button", { name: "Save", exact: true }).click();
       await expect(form.getByText("Expense saved.")).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(page.getByText(`${note} expense`).first()).toBeVisible({
         timeout: 20_000,
       });
 
@@ -78,7 +81,7 @@ test.describe("Phase 3 money month view", () => {
       await form.getByRole("button", { name: "Income", exact: true }).click();
       await form.getByLabel("Amount").fill("500.00");
       await form.getByLabel("Category").selectOption({ label: "Salary" });
-      await form.getByLabel("Note (optional)").fill(`${note} income`);
+      await form.getByLabel("Description (optional)").fill(`${note} income`);
       await form.getByRole("button", { name: "Save", exact: true }).click();
       await expect(form.getByText("Income saved.")).toBeVisible({
         timeout: 20_000,
