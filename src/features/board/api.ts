@@ -2,6 +2,7 @@ import type { createClient } from "@/lib/supabase/client";
 import { sha256Hex, upsertMutationReceipt } from "@/lib/mutation-receipt";
 import type { Json, TaskRow as DbTask } from "@/types/database";
 import type { TaskRow, TaskStatus } from "@/features/board/selectors";
+import { positionAtEnd } from "@/features/board/position";
 
 type BrowserSupabase = ReturnType<typeof createClient>;
 
@@ -207,6 +208,67 @@ export async function deleteTask(
   const { error } = await supabase.from("tasks").delete().eq("id", taskId);
   if (error) return { ok: false, error: error.message };
   return { ok: true };
+}
+
+const RESET_STATUS_RANK: Record<string, number> = {
+  todo: 0,
+  in_progress: 1,
+  done: 2,
+};
+
+/** Moves every task that is not in Backlog back to Backlog. */
+export async function resetBoardToBacklog(
+  supabase: BrowserSupabase,
+  tasks: DbTask[],
+): Promise<
+  | { ok: true; updated: DbTask[] }
+  | { ok: false; error: string }
+> {
+  const moving = tasks.filter((row) => row.status !== "backlog");
+  if (moving.length === 0) return { ok: true, updated: [] };
+
+  const ordered = [...moving].sort(
+    (a, b) =>
+      (RESET_STATUS_RANK[a.status] ?? 3) -
+        (RESET_STATUS_RANK[b.status] ?? 3) ||
+      a.position.localeCompare(b.position),
+  );
+
+  // Plan the new order before writing so no two rows claim the same position.
+  const taken = tasks
+    .filter((row) => row.status === "backlog")
+    .map((row) => row.position);
+  const plan = ordered.map((row) => {
+    const position = positionAtEnd(taken);
+    taken.push(position);
+    return { row, position };
+  });
+
+  const updated: DbTask[] = [];
+  for (let index = 0; index < plan.length; index += 8) {
+    const chunk = plan.slice(index, index + 8);
+    const results = await Promise.all(
+      chunk.map(({ row, position }) =>
+        supabase
+          .from("tasks")
+          .update({
+            status: "backlog",
+            position,
+            completed_at: null,
+            version: row.version + 1,
+          })
+          .eq("id", row.id)
+          .select()
+          .maybeSingle(),
+      ),
+    );
+    for (const { data, error } of results) {
+      if (error) return { ok: false, error: error.message };
+      if (data) updated.push(data as DbTask);
+    }
+  }
+
+  return { ok: true, updated };
 }
 
 export async function linkTaskToItem(

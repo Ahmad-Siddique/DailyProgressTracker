@@ -16,6 +16,8 @@ Agenda order inside a day: timed cards by `start_time` ascending, then untimed c
 
 Search matches title and notes. Filters: priority, has date, overdue, linked to a goal item, status. Empty search shows "No tasks match." A column with no cards shows "Empty" in that column.
 
+Reset board moves every card that is not in Backlog back to Backlog, at the end of that column, and clears each Done mark. A confirm states the count first. Reset needs a connection and is disabled offline.
+
 Loading, error, pending, and offline follow `docs/ux.md`. A failed move returns the card to the column it left and keeps a retry. The optimistic card is marked pending until the receipt returns.
 
 ### Task editor
@@ -147,3 +149,4 @@ Link and unlink set `goal_item_id`. Unlink is undoable. The item status is not i
 10. Given 40 open tasks and 5 more, when `selectTaskSummary` runs for a window that contains today, then `openTitles` has 40 rows and the counts include all of them.
 11. Given a past month window that does not contain today, when `selectTaskSummary` runs, then `overdue` is null.
 12. Given a drag and a Move menu, when the pointer is unavailable, then the menu alone moves the card.
+13. Given cards in To Do, In Progress, and Done, when the owner confirms Reset board, then every card is in Backlog with no Done mark, and a second Reset says every task is already in Backlog.

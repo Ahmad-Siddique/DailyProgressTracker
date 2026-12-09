@@ -33,6 +33,7 @@ import {
   fetchTasks,
   mapTaskRow,
   moveTask,
+  resetBoardToBacklog,
   updateTaskDetails,
 } from "@/features/board/api";
 import { BoardDayPanel } from "@/features/board/board-day-panel";
@@ -275,6 +276,7 @@ export function BoardView() {
   const [editSaving, setEditSaving] = React.useState(false);
   const [editDeleting, setEditDeleting] = React.useState(false);
   const [editError, setEditError] = React.useState<string | null>(null);
+  const [resetting, setResetting] = React.useState(false);
   const [boardTab, setBoardTab] = React.useState<"board" | "day">("board");
   const dbById = React.useRef<Map<string, DbTask>>(new Map());
   const [dbReady, setDbReady] = React.useState(0);
@@ -728,6 +730,44 @@ export function BoardView() {
     await queryClient.invalidateQueries({ queryKey: ["tasks"] });
   }
 
+  async function resetBoard() {
+    const rows = displayTasksRef.current;
+    const movingCount = rows.filter((t) => t.status !== "backlog").length;
+    if (movingCount === 0) {
+      setStatusMsg("Every task is already in Backlog.");
+      return;
+    }
+    const label = movingCount === 1 ? "task" : "tasks";
+    if (
+      !window.confirm(
+        `Move ${movingCount} ${label} back to Backlog? Done marks are cleared.`,
+      )
+    ) {
+      return;
+    }
+
+    setResetting(true);
+    const supabase = createClient();
+    const result = await resetBoardToBacklog(
+      supabase,
+      Array.from(dbById.current.values()),
+    );
+    setResetting(false);
+
+    if (!result.ok) {
+      setStatusMsg(result.error);
+      await queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      return;
+    }
+
+    for (const row of result.updated) upsertDb(row.id, row);
+    awaitingOutboxMove.current.clear();
+    setPendingIds(new Set());
+    await queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    await refetch();
+    setStatusMsg("Board reset. All tasks are in Backlog.");
+  }
+
   function resolveDropColumn(overId: string): TaskStatus | null {
     if (BOARD_COLUMNS.some((c) => c.id === overId)) {
       return overId as TaskStatus;
@@ -982,24 +1022,44 @@ export function BoardView() {
           {statusMsg}
         </p>
       ) : null}
-      {boardTab === "board" && goalOptions.length > 0 ? (
-        <label className="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          Goal
-          <select
-            aria-label="Filter tasks by goal"
-            className="db-input h-9 w-auto py-1 text-sm text-foreground"
-            value={goalFilter}
-            onChange={(event) => setGoalFilter(event.target.value)}
-          >
-            <option value="all">All tasks</option>
-            <option value="none">No goal</option>
-            {goalOptions.map((goal) => (
-              <option key={goal.id} value={goal.id}>
-                {goal.title}
-              </option>
-            ))}
-          </select>
-        </label>
+      {boardTab === "board" ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+          {goalOptions.length > 0 ? (
+            <label className="flex flex-wrap items-center gap-2">
+              Goal
+              <select
+                aria-label="Filter tasks by goal"
+                className="db-input h-9 w-auto py-1 text-sm text-foreground"
+                value={goalFilter}
+                onChange={(event) => setGoalFilter(event.target.value)}
+              >
+                <option value="all">All tasks</option>
+                <option value="none">No goal</option>
+                {goalOptions.map((goal) => (
+                  <option key={goal.id} value={goal.id}>
+                    {goal.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <span />
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {!online ? (
+              <span className="text-xs">Reset needs a connection.</span>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={resetting || !online}
+              onClick={() => void resetBoard()}
+            >
+              {resetting ? "Resetting…" : "Reset board"}
+            </Button>
+          </div>
+        </div>
       ) : null}
       {boardTab === "day" ? (
         <BoardDayPanel
