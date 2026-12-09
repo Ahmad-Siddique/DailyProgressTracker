@@ -145,6 +145,7 @@ export default function SettingsPage() {
     setSaving(false);
     if (result.ok) {
       await queryClient.invalidateQueries({ queryKey: ["profile"] });
+      await queryClient.invalidateQueries({ queryKey: ["profile-prefs"] });
       setStatus("Theme saved.");
     } else if (result.conflict) {
       setStatus("Theme conflict — reload and try again.");
@@ -175,6 +176,7 @@ export default function SettingsPage() {
     setSaving(false);
     if (result.ok) {
       await queryClient.invalidateQueries({ queryKey: ["profile"] });
+      await queryClient.invalidateQueries({ queryKey: ["profile-prefs"] });
       setStatus("Fines saved.");
     } else if (result.conflict) {
       setStatus("Fines conflict — reload and try again.");
@@ -195,6 +197,7 @@ export default function SettingsPage() {
     setShowTzWarning(false);
     if (result.ok) {
       await queryClient.invalidateQueries({ queryKey: ["profile"] });
+      await queryClient.invalidateQueries({ queryKey: ["profile-prefs"] });
       setStatus("Timezone saved.");
     } else if (result.conflict) {
       setStatus("Timezone conflict — reload and try again.");

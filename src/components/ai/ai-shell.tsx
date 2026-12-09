@@ -39,7 +39,7 @@ function ShellBody({ children }: { children: React.ReactNode }) {
           <AiHeaderButton />
         </header>
         <main className="min-w-0 flex-1 pb-20 md:pb-0">
-          <div className="db-page-enter w-full max-w-none px-4 py-6 md:px-8 md:py-8 lg:px-10">
+          <div className="w-full max-w-none px-4 py-6 md:px-8 md:py-8 lg:px-10">
             {children}
           </div>
         </main>

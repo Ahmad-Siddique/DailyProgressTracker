@@ -16,8 +16,8 @@ export function SessionCacheGuard() {
     const supabase = createClient();
 
     void (async () => {
-      const { data } = await supabase.auth.getUser();
-      const uid = data.user?.id ?? null;
+      const { data } = await supabase.auth.getSession();
+      const uid = data.session?.user.id ?? null;
       if (!uid) return;
       const previous = window.sessionStorage.getItem(LAST_USER_KEY);
       if (previous && previous !== uid) {

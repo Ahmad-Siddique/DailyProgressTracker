@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import type { Database } from "@/types/database";
 import { SurfaceCard } from "@/components/ui/page-chrome";
+import { useProfileQuery } from "@/features/profile/profile-query";
 
 type ReminderRow = Database["public"]["Tables"]["reminders"]["Row"];
 
@@ -21,7 +22,9 @@ async function fetchDueReminders(): Promise<ReminderRow[]> {
   return (data ?? []) as ReminderRow[];
 }
 
-export function ReminderInbox({ enabled }: { enabled: boolean }) {
+export function ReminderInbox() {
+  const { data: profile } = useProfileQuery();
+  const enabled = profile?.remindersEnabled ?? false;
   const { data: reminders } = useQuery({
     queryKey: ["reminder-inbox"],
     queryFn: fetchDueReminders,

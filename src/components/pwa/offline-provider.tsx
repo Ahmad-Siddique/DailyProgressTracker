@@ -113,8 +113,8 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     void (async () => {
       const supabase = createClient();
-      const { data } = await supabase.auth.getUser();
-      const uid = data.user?.id ?? null;
+      const { data } = await supabase.auth.getSession();
+      const uid = data.session?.user.id ?? null;
       setUserId(uid);
       if (uid) await syncMeta(uid);
     })();
@@ -124,9 +124,10 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     if (!online || !userId) return;
     void (async () => {
       const supabase = createClient();
-      await replayOutbox(userId, supabase);
+      const replayed = await replayOutbox(userId, supabase);
       await syncMeta(userId);
-      await queryClient.invalidateQueries();
+      // Only refetch when a queued change actually reached the server.
+      if (replayed.length > 0) await queryClient.invalidateQueries();
     })();
   }, [online, userId, queryClient, syncMeta]);
 

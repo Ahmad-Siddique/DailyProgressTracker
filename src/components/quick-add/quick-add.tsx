@@ -13,7 +13,7 @@ import { createExpense, loadExpenseDefaults } from "@/features/money/api";
 import { createContribution } from "@/features/savings/api";
 import { taskTimePreviewSentence, parseTaskTime } from "@/lib/task-parse";
 import { ownerClock } from "@/lib/clock";
-import type { ProfileRow } from "@/types/database";
+import { readCachedProfile } from "@/features/profile/profile-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -113,23 +113,13 @@ export function QuickAdd({
       setTimePreview("");
       return;
     }
-    void (async () => {
-      const supabase = createClient();
-      const { data: userData } = await supabase.auth.getUser();
-      let tz = "Asia/Karachi";
-      if (userData.user) {
-        const { data } = await supabase
-          .from("profiles")
-          .select("timezone")
-          .eq("id", userData.user.id)
-          .maybeSingle();
-        tz = (data as Pick<ProfileRow, "timezone"> | null)?.timezone ?? tz;
-      }
-      const today = ownerClock({ timezone: tz }, new Date()).localDate;
-      const sentence = taskTimePreviewSentence(title, today);
-      setTimePreview(sentence);
-      setPreviewReady(true);
-    })();
+    // Read the cached timezone: this runs on every keystroke, so it must not
+    // touch the network.
+    const tz = readCachedProfile()?.timezone ?? "Asia/Karachi";
+    const today = ownerClock({ timezone: tz }, new Date()).localDate;
+    const sentence = taskTimePreviewSentence(title, today);
+    setTimePreview(sentence);
+    setPreviewReady(true);
   }, [kind, title]);
 
   const taskSaveDisabled =
@@ -150,21 +140,12 @@ export function QuickAdd({
     const supabase = createClient();
     try {
       if (kind === "task") {
-        const { data: userData } = await supabase.auth.getUser();
-        let tz = "Asia/Karachi";
-        if (userData.user) {
-          const { data } = await supabase
-            .from("profiles")
-            .select("timezone")
-            .eq("id", userData.user.id)
-            .maybeSingle();
-          tz = (data as Pick<ProfileRow, "timezone"> | null)?.timezone ?? tz;
-        }
+        const tz = readCachedProfile()?.timezone ?? "Asia/Karachi";
         const today = ownerClock({ timezone: tz }, new Date()).localDate;
         const parsed = parseTaskTime(title, today);
         const uid =
           userId ??
-          (await supabase.auth.getUser()).data.user?.id ??
+          (await supabase.auth.getSession()).data.session?.user.id ??
           null;
         if (!uid) {
           setStatus("Not signed in.");
@@ -206,16 +187,7 @@ export function QuickAdd({
         setMandatory(false);
         setOpen(false);
       } else if (kind === "expense") {
-        const { data: userData } = await supabase.auth.getUser();
-        let tz = "Asia/Karachi";
-        if (userData.user) {
-          const { data } = await supabase
-            .from("profiles")
-            .select("timezone")
-            .eq("id", userData.user.id)
-            .maybeSingle();
-          tz = (data as Pick<ProfileRow, "timezone"> | null)?.timezone ?? tz;
-        }
+        const tz = readCachedProfile()?.timezone ?? "Asia/Karachi";
         const today = ownerClock({ timezone: tz }, new Date()).localDate;
         const parsed = parseFloat(amount.replace(/,/g, ""));
         if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -260,16 +232,7 @@ export function QuickAdd({
         setAmount("");
         setOpen(false);
       } else if (kind === "contribution") {
-        const { data: userData } = await supabase.auth.getUser();
-        let tz = "Asia/Karachi";
-        if (userData.user) {
-          const { data } = await supabase
-            .from("profiles")
-            .select("timezone")
-            .eq("id", userData.user.id)
-            .maybeSingle();
-          tz = (data as Pick<ProfileRow, "timezone"> | null)?.timezone ?? tz;
-        }
+        const tz = readCachedProfile()?.timezone ?? "Asia/Karachi";
         const today = ownerClock({ timezone: tz }, new Date()).localDate;
         const parsed = parseFloat(amount.replace(/,/g, ""));
         if (!Number.isFinite(parsed) || parsed <= 0) {

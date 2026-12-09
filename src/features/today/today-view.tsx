@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useSessionState } from "@/lib/supabase/use-session-ready";
 import { loadTodayData } from "@/features/today/load-today-data";
+import { useProfileQuery } from "@/features/profile/profile-query";
 import { Button } from "@/components/ui/button";
 import {
   EmptyState,
@@ -19,13 +20,16 @@ import {
 export function TodayView() {
   const router = useRouter();
   const sessionState = useSessionState();
-  const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ["today"],
+  const profileQuery = useProfileQuery();
+  const timezone = profileQuery.data?.timezone ?? "Asia/Karachi";
+
+  const { data, error, refetch, isFetching } = useQuery({
+    queryKey: ["today", timezone],
     enabled: sessionState === "authed",
-    retry: 2,
+    retry: 1,
     queryFn: async () => {
       const supabase = createClient();
-      return loadTodayData(supabase);
+      return loadTodayData(supabase, timezone);
     },
   });
 
@@ -41,7 +45,7 @@ export function TodayView() {
     }
   }, [error, router]);
 
-  if (sessionState === "pending" || isLoading) {
+  if (sessionState === "pending" || (data === undefined && !error)) {
     return (
       <section aria-labelledby="today-heading">
         <PageHeader title="Today" />

@@ -45,7 +45,7 @@ import {
 import { formatMinor } from "@/features/money/selectors";
 import { positionBetween } from "@/features/board/position";
 import { ownerClock } from "@/lib/clock";
-import type { ProfileRow } from "@/types/database";
+import { useProfileQuery } from "@/features/profile/profile-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -620,21 +620,13 @@ export function GoalsView() {
   const [pendingEntryGoalId, setPendingEntryGoalId] = React.useState<string | null>(null);
   const [movingGoalId, setMovingGoalId] = React.useState<string | null>(null);
 
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["goals-overview"],
+  const profileQuery = useProfileQuery();
+  const timezone = profileQuery.data?.timezone ?? "Asia/Karachi";
+
+  const { data, isPending, error, refetch } = useQuery({
+    queryKey: ["goals-overview", timezone],
     queryFn: async () => {
       const supabase = createClient();
-      const { data: userData } = await supabase.auth.getUser();
-      let timezone = "Asia/Karachi";
-      if (userData.user) {
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("timezone")
-          .eq("id", userData.user.id)
-          .maybeSingle();
-        timezone =
-          (profile as Pick<ProfileRow, "timezone"> | null)?.timezone ?? timezone;
-      }
       const overview = await fetchGoalsOverview(supabase);
       const clock = ownerClock({ timezone }, new Date());
       const dashboard = selectGoalsDashboard({
@@ -811,7 +803,7 @@ export function GoalsView() {
     );
   }
 
-  if (isLoading) {
+  if (isPending) {
     return (
       <section aria-labelledby="goals-heading">
         <PageHeader title="Goals" />

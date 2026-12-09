@@ -26,6 +26,7 @@ import {
   type SavingsFundRow,
 } from "@/features/savings/selectors";
 import { ownerClock } from "@/lib/clock";
+import { useProfileQuery } from "@/features/profile/profile-query";
 import { useAi } from "@/components/ai/ai-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -75,8 +76,11 @@ export function MoneyView() {
   >("PKR");
   const [moneyStatus, setMoneyStatus] = React.useState<string | null>(null);
 
+  const profileQuery = useProfileQuery();
+  const ownerTz = profileQuery.data?.timezone ?? "Asia/Karachi";
+
   const moneyQuery = useQuery({
-    queryKey: ["money"],
+    queryKey: ["money", ownerTz],
     queryFn: async () => {
       const supabase = createClient();
       const [
@@ -87,7 +91,6 @@ export function MoneyView() {
         { data: rates },
         { data: funds },
         { data: savingsEntries },
-        { data: profile },
       ] = await Promise.all([
         supabase.from("accounts").select("*").is("archived_at", null),
         supabase.from("categories").select("*"),
@@ -98,19 +101,9 @@ export function MoneyView() {
         supabase.from("fx_rates").select("*"),
         supabase.from("savings_funds").select("*").is("archived_at", null),
         supabase.from("savings_entries").select("*"),
-        supabase
-          .from("profiles")
-          .select("timezone, reporting_currency")
-          .single(),
       ]);
 
-      const profileRow = profile as
-        | { timezone: string; reporting_currency: "PKR" | "USD" }
-        | null;
-      const clock = ownerClock(
-        { timezone: profileRow?.timezone ?? "Asia/Karachi" },
-        new Date(),
-      );
+      const clock = ownerClock({ timezone: ownerTz }, new Date());
       const mappedCategories = (categories ?? []).map((row) => {
         const c = row as Record<string, unknown>;
         return {
@@ -189,7 +182,7 @@ export function MoneyView() {
         }),
         monthKey: clock.monthKey,
         today: clock.localDate,
-        reportingCurrency: profileRow?.reporting_currency ?? "PKR",
+        reportingCurrency: profileQuery.data?.reportingCurrency ?? "PKR",
       } satisfies MoneyData;
     },
   });
@@ -204,7 +197,7 @@ export function MoneyView() {
     void queryClient.invalidateQueries({ queryKey: ["money"] });
   }, [queryClient]);
 
-  if (moneyQuery.isLoading) {
+  if (moneyQuery.isPending) {
     return (
       <>
         <PageHeader title="Money" />

@@ -1,7 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
-import { getPublicSupabaseConfig } from "@/lib/supabase/config";
-import { createServerClient } from "@supabase/ssr";
 
 const PROTECTED = [
   "/today",
@@ -14,7 +12,7 @@ const PROTECTED = [
 ];
 
 export async function middleware(request: NextRequest) {
-  const response = await updateSession(request);
+  const { response, userId } = await updateSession(request);
 
   const isProtected = PROTECTED.some(
     (p) =>
@@ -26,25 +24,7 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 
-  const { url, publishableKey } = getPublicSupabaseConfig();
-  const supabase = createServerClient(
-    url,
-    publishableKey,
-    {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll();
-        },
-        setAll() {},
-      },
-    },
-  );
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  if (!userId) {
     const login = new URL("/login", request.url);
     login.searchParams.set("next", request.nextUrl.pathname);
     return NextResponse.redirect(login);

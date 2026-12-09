@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { ownerClock } from "@/lib/clock";
 import { selectMonthlyReview, computeStreak } from "./selectors";
@@ -9,6 +9,7 @@ import { formatBudgetStatus, formatCashflow } from "@/features/money/selectors";
 import { formatGoalProgress, selectGoalProgress } from "@/features/goals/selectors";
 import { useAi } from "@/components/ai/ai-provider";
 import { formatSavingsPlan } from "@/features/savings/selectors";
+import { useProfileQuery } from "@/features/profile/profile-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -55,20 +56,17 @@ export function ReviewView() {
     });
   }, [online, userId]);
 
+  const profileQuery = useProfileQuery();
+  const tz = profileQuery.data?.timezone ?? "Asia/Karachi";
+  const reporting = profileQuery.data?.reportingCurrency ?? "PKR";
+
   const q = useQuery({
-    queryKey: ["review", month],
+    queryKey: ["review", month, tz],
     enabled: online,
+    // Keep the current month on screen while another month loads.
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const supabase = createClient();
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("timezone, reporting_currency")
-        .single();
-      const tz =
-        (profile as { timezone: string } | null)?.timezone ?? "Asia/Karachi";
-      const reporting =
-        (profile as { reporting_currency: "PKR" | "USD" } | null)
-          ?.reporting_currency ?? "PKR";
       const clock = ownerClock({ timezone: tz }, new Date());
       const monthKey = month || clock.monthKey;
 
@@ -224,11 +222,13 @@ export function ReviewView() {
       const streak = computeStreak(tasks, tz, clock.localDate);
 
       const {
-        data: { user },
-      } = await supabase.auth.getUser();
+        data: { session },
+      } = await supabase.auth.getSession();
+      const user = session?.user ?? null;
       if (user) {
         const at = new Date().toISOString();
-        await Promise.all(
+        // Cache in the background; the screen does not wait for IndexedDB.
+        void Promise.all(
           (items ?? []).map((item) =>
             putRecord(user.id, {
               recordKey: recordKey(
@@ -241,7 +241,7 @@ export function ReviewView() {
               storedAt: at,
             }),
           ),
-        );
+        ).catch(() => undefined);
       }
 
       return { review, monthKey, streak, reporting };
@@ -275,7 +275,7 @@ export function ReviewView() {
     );
   }
 
-  if (q.isLoading) {
+  if (q.isPending) {
     return (
       <>
         <PageHeader title="Review" />

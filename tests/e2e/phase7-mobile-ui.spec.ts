@@ -336,7 +336,11 @@ test.describe("Phase 7 mobile UI", () => {
       await expect(form).toBeHidden();
       created = true;
 
-      await page.getByRole("link", { name: goalTitle }).first().click();
+      // The fixed tab bar sits on the last card's edge at 320px. Centre the
+      // link first, so the click cannot land under the bar.
+      const goalLink = page.getByRole("link", { name: goalTitle }).first();
+      await goalLink.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await goalLink.click();
       await page.getByLabel("Add checklist item").fill(itemTitle);
       await page.getByRole("button", { name: "Add", exact: true }).click();
       await expect(

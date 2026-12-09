@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -32,11 +32,18 @@ function NavLink({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const active = pathname === href || pathname.startsWith(`${href}/`);
+  const prefetch = React.useCallback(() => {
+    router.prefetch(href);
+  }, [router, href]);
   return (
     <Link
       href={href}
       onClick={onNavigate}
+      onPointerEnter={prefetch}
+      onFocus={prefetch}
+      onTouchStart={prefetch}
       className={cn(
         "rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         active ? "db-nav-active-pill" : "text-muted-foreground hover:text-foreground",
@@ -50,6 +57,19 @@ function NavLink({
 }
 
 export function DesktopSidebar() {
+  const router = useRouter();
+
+  // Warm every destination once the first screen is idle, so a later tap
+  // paints from the router cache.
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const link of [...PRIMARY_LINKS, ...MORE_LINKS]) {
+        router.prefetch(link.href);
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [router]);
+
   return (
     <aside
       className="hidden w-60 shrink-0 border-r border-border/80 bg-card/40 backdrop-blur-md md:flex md:flex-col md:gap-0.5 md:p-5"
@@ -91,6 +111,7 @@ function TabDot({ active }: { active: boolean }) {
 export function MobileTabBar() {
   const [moreOpen, setMoreOpen] = React.useState(false);
   const pathname = usePathname();
+  const router = useRouter();
   const sheetRef = React.useRef<HTMLDivElement>(null);
 
   useOverlayBehavior({
@@ -118,6 +139,9 @@ export function MobileTabBar() {
             <Link
               key={l.href}
               href={l.href}
+              onPointerEnter={() => router.prefetch(l.href)}
+              onFocus={() => router.prefetch(l.href)}
+              onTouchStart={() => router.prefetch(l.href)}
               className={cn(
                 "flex flex-1 flex-col items-center justify-center gap-0.5 py-2.5 text-[0.65rem] font-medium tracking-wide transition-colors",
                 active ? "text-foreground" : "text-muted-foreground",

@@ -30,12 +30,13 @@ import type { TaskRow } from "@/features/board/selectors";
 import { onlineMoveTask, tryNetworkFirst } from "@/lib/pwa/online-write";
 import {
   deleteTask,
-  fetchTasks,
   mapTaskRow,
   moveTask,
   resetBoardToBacklog,
   updateTaskDetails,
 } from "@/features/board/api";
+import { applyRecurrenceOnce } from "@/features/board/recurrence";
+import { useProfileQuery } from "@/features/profile/profile-query";
 import { BoardDayPanel } from "@/features/board/board-day-panel";
 import { TaskEditDialog } from "@/features/board/task-edit-dialog";
 import { ownerClock } from "@/lib/clock";
@@ -58,11 +59,6 @@ import {
   positionForColumnDrop,
   positionForReorder,
 } from "@/features/board/position";
-
-async function loadTasks() {
-  const supabase = createClient();
-  return fetchTasks(supabase);
-}
 
 function sortByPosition(rows: TaskRow[]): TaskRow[] {
   return [...rows].sort((a, b) => a.position.localeCompare(b.position));
@@ -348,20 +344,8 @@ export function BoardView() {
     });
   }, [userId, online, syncDbMap]);
 
-  const { data: ownerTz = "Asia/Karachi" } = useQuery({
-    queryKey: ["profile-timezone"],
-    queryFn: async () => {
-      const supabase = createClient();
-      const { data: userData } = await supabase.auth.getUser();
-      if (!userData.user) return "Asia/Karachi";
-      const { data } = await supabase
-        .from("profiles")
-        .select("timezone")
-        .eq("id", userData.user.id)
-        .maybeSingle();
-      return (data as { timezone: string } | null)?.timezone ?? "Asia/Karachi";
-    },
-  });
+  const profileQuery = useProfileQuery();
+  const ownerTz = profileQuery.data?.timezone ?? "Asia/Karachi";
 
   const todayLocal = React.useMemo(
     () => ownerClock({ timezone: ownerTz }, new Date()).localDate,
@@ -415,23 +399,29 @@ export function BoardView() {
     [goalMap],
   );
 
-  const { data: tasks, isLoading, error, refetch } = useQuery({
+  const { data: tasks, isPending, error, refetch } = useQuery({
     queryKey: ["tasks", online, userId, ownerTz],
     enabled: online,
     queryFn: async () => {
       const supabase = createClient();
-      await supabase.rpc("apply_recurrence", {
-        p_owner_timezone: ownerTz,
-      });
-      const rows = await loadTasks();
-      const { data } = await supabase.from("tasks").select("*");
+      const clock = ownerClock({ timezone: ownerTz }, new Date());
+      await applyRecurrenceOnce(supabase, ownerTz, clock.localDate);
+
+      const { data, error: readError } = await supabase
+        .from("tasks")
+        .select("*")
+        .order("position", { ascending: true });
+      if (readError) throw readError;
+
+      const dbRows = (data ?? []) as DbTask[];
       const map = new Map<string, DbTask>();
-      for (const row of (data ?? []) as DbTask[]) map.set(row.id, row);
+      for (const row of dbRows) map.set(row.id, row);
       syncDbMap(map);
+      // Cache for offline use, but do not hold the screen for it.
       if (userId) {
         const at = new Date().toISOString();
-        await Promise.all(
-          ((data ?? []) as DbTask[]).map((row) =>
+        void Promise.all(
+          dbRows.map((row) =>
             putRecord(userId, {
               recordKey: recordKey("tasks", row.id),
               table: "tasks",
@@ -440,9 +430,9 @@ export function BoardView() {
               storedAt: at,
             }),
           ),
-        );
+        ).catch(() => undefined);
       }
-      return rows;
+      return dbRows.map(mapTaskRow);
     },
   });
 
@@ -478,8 +468,8 @@ export function BoardView() {
   );
 
   const tasksQueryKey = React.useMemo(
-    () => ["tasks", online, userId] as const,
-    [online, userId],
+    () => ["tasks", online, userId, ownerTz] as const,
+    [online, userId, ownerTz],
   );
 
   const displayTasksRef = React.useRef<TaskRow[]>([]);
@@ -925,7 +915,7 @@ export function BoardView() {
       ? displayTasks?.find((t) => t.id === activeDragId)
       : undefined;
 
-  if (online && isLoading) {
+  if (online && isPending) {
     return (
       <section aria-labelledby="board-heading">
         <PageHeader title="Board" />
