@@ -1,4 +1,5 @@
 import { AiShell } from "@/components/ai/ai-shell";
+import { AuthGuard } from "@/components/auth/auth-guard";
 import { OfflineProvider } from "@/components/pwa/offline-provider";
 import { RegisterServiceWorker } from "@/components/pwa/register-sw";
 import { SessionCacheGuard } from "@/components/pwa/session-cache-guard";
@@ -26,7 +27,9 @@ export default function ShellLayout({
       <ReminderInbox />
       <div id="app-shell" className="flex min-h-screen w-full flex-col md:flex-row">
         <DesktopSidebar />
-        <AiShell>{children}</AiShell>
+        <AiShell>
+          <AuthGuard>{children}</AuthGuard>
+        </AiShell>
         <MobileTabBar />
         <QuickAdd />
       </div>

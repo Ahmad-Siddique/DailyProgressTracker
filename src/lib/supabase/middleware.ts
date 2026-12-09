@@ -37,9 +37,15 @@ export async function updateSession(
     },
   });
 
-  const { data } = await supabase.auth.getClaims();
-  const userId =
-    (data?.claims?.sub as string | undefined) ?? null;
+  let userId: string | null = null;
+  try {
+    const { data } = await supabase.auth.getClaims();
+    userId = (data?.claims?.sub as string | undefined) ?? null;
+  } catch {
+    // A token that cannot be checked means "not signed in". Send the owner to
+    // the login page instead of failing the whole request.
+    userId = null;
+  }
 
   return { response: supabaseResponse, userId };
 }

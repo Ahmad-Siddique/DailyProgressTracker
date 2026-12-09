@@ -110,15 +110,43 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     };
   }, [syncMeta, userId]);
 
+  const knownUserId = React.useRef<string | null>(null);
+
   React.useEffect(() => {
-    void (async () => {
-      const supabase = createClient();
-      const { data } = await supabase.auth.getSession();
-      const uid = data.session?.user.id ?? null;
+    const supabase = createClient();
+    let cancelled = false;
+
+    const apply = (uid: string | null) => {
+      if (cancelled) return;
+      const previous = knownUserId.current;
+      knownUserId.current = uid;
       setUserId(uid);
-      if (uid) await syncMeta(uid);
-    })();
-  }, [syncMeta]);
+      // A different account, or a sign-out then sign-in in this tab, must not
+      // reuse the old results. An anonymous read returns an empty list, and
+      // that looks exactly like real data.
+      if (previous && previous !== uid) queryClient.clear();
+      if (uid) void syncMeta(uid);
+    };
+
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => apply(data.session?.user.id ?? null));
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT") {
+        apply(null);
+        return;
+      }
+      apply(session?.user?.id ?? null);
+    });
+
+    return () => {
+      cancelled = true;
+      subscription.unsubscribe();
+    };
+  }, [queryClient, syncMeta]);
 
   React.useEffect(() => {
     if (!online || !userId) return;

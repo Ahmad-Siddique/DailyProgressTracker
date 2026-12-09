@@ -32,6 +32,8 @@
 
 6. **Auth → URL configuration**: add `http://localhost:3000/**` (and your production URL) to redirect URLs. Site URL: `http://localhost:3000`.
 
-7. `pnpm dev` → sign up once with `ALLOWED_OWNER_EMAIL`.
+7. **Auth → Sessions**: set **JWT expiry** to `604800` (7 days, the maximum Supabase allows). Keep **Refresh token rotation** on. The login cookie already lasts 400 days, so this setting is the only thing that caps how long a session stays signed in. `supabase/config.toml` sets the same value for a local stack; for the cloud project use the dashboard, or `supabase config push` with a logged-in CLI.
+
+8. `pnpm dev` → sign up once with `ALLOWED_OWNER_EMAIL`.
 
 Integration tests need real keys in `.env.test` or `SUPABASE_SKIP=1`. Never commit filled `.env*` files.

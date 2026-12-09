@@ -23,6 +23,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { createClient } from "@/lib/supabase/client";
+import { useSessionState } from "@/lib/supabase/use-session-ready";
 import { useOffline } from "@/components/pwa/offline-provider";
 import { listOutboxJobs, listRecords, putRecord } from "@/lib/pwa/idb";
 import { recordKey } from "@/lib/pwa/outbox-types";
@@ -253,6 +254,7 @@ function BoardColumn({
 export function BoardView() {
   const queryClient = useQueryClient();
   const { userId, online } = useOffline();
+  const sessionState = useSessionState();
   const [pendingIds, setPendingIds] = React.useState<Set<string>>(new Set());
   const [cachedTasks, setCachedTasks] = React.useState<TaskRow[]>([]);
   const [statusMsg, setStatusMsg] = React.useState<string | null>(null);
@@ -354,7 +356,7 @@ export function BoardView() {
 
   const { data: goalMap } = useQuery({
     queryKey: ["board-goal-map"],
-    enabled: online,
+    enabled: online && sessionState === "authed",
     queryFn: async () => {
       const supabase = createClient();
       const [goalsResult, itemsResult] = await Promise.all([
@@ -401,7 +403,7 @@ export function BoardView() {
 
   const { data: tasks, isPending, error, refetch } = useQuery({
     queryKey: ["tasks", online, userId, ownerTz],
-    enabled: online,
+    enabled: online && sessionState === "authed",
     queryFn: async () => {
       const supabase = createClient();
       const clock = ownerClock({ timezone: ownerTz }, new Date());
