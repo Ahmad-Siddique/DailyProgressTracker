@@ -13,12 +13,15 @@ export function TaskEditDialog({
   title,
   description,
   goals,
+  boards,
+  boardId,
   goalItemId,
   mandatory,
   saving,
   error,
   onTitleChange,
   onDescriptionChange,
+  onBoardChange,
   onGoalItemChange,
   onMandatoryChange,
   onClose,
@@ -34,12 +37,15 @@ export function TaskEditDialog({
     title: string;
     items: Array<{ id: string; title: string }>;
   }>;
+  boards: Array<{ id: string; name: string; emoji: string }>;
+  boardId: string;
   goalItemId: string | null;
   mandatory: boolean;
   saving: boolean;
   error: string | null;
   onTitleChange: (value: string) => void;
   onDescriptionChange: (value: string) => void;
+  onBoardChange: (value: string) => void;
   onGoalItemChange: (value: string | null) => void;
   onMandatoryChange: (value: boolean) => void;
   onClose: () => void;
@@ -108,6 +114,23 @@ export function TaskEditDialog({
             />
             Mandatory for the day
           </label>
+          {boards.length > 1 ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="task-edit-board">Board</Label>
+              <select
+                id="task-edit-board"
+                className="db-input"
+                value={boardId}
+                onChange={(e) => onBoardChange(e.target.value)}
+              >
+                {boards.map((board) => (
+                  <option key={board.id} value={board.id}>
+                    {board.emoji} {board.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <Label htmlFor="task-edit-goal">Linked sub-goal</Label>
             <select

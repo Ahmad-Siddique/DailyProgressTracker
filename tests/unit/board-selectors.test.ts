@@ -8,6 +8,7 @@ import {
 
 const base = (partial: Partial<TaskRow>): TaskRow => ({
   id: partial.id ?? "1",
+  boardId: partial.boardId ?? "b1",
   title: partial.title ?? "Task",
   notes: partial.notes ?? null,
   status: partial.status ?? "backlog",

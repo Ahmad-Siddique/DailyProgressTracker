@@ -9,6 +9,7 @@ type BrowserSupabase = ReturnType<typeof createClient>;
 export function mapTaskRow(row: DbTask): TaskRow {
   return {
     id: row.id,
+    boardId: row.board_id,
     title: row.title,
     notes: row.notes,
     status: row.status,
@@ -33,6 +34,7 @@ export async function fetchTasks(supabase: BrowserSupabase): Promise<TaskRow[]> 
 
 export type CreateTaskInput = {
   id?: string;
+  boardId?: string | null;
   title: string;
   localDate?: string | null;
   startTime?: string | null;
@@ -54,9 +56,34 @@ export async function createTask(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in." };
 
+  let boardId = input.boardId ?? null;
+  if (!boardId) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("default_board_id")
+      .eq("id", user.id)
+      .maybeSingle();
+    boardId =
+      (profile as { default_board_id?: string | null } | null)
+        ?.default_board_id ?? null;
+  }
+  if (!boardId) {
+    const { data: firstBoard } = await supabase
+      .from("boards")
+      .select("id")
+      .eq("owner_id", user.id)
+      .is("archived_at", null)
+      .order("position", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    boardId = (firstBoard as { id?: string } | null)?.id ?? null;
+  }
+  if (!boardId) return { ok: false, error: "Create a board first." };
+
   const { data: maxPos } = await supabase
     .from("tasks")
     .select("position")
+    .eq("board_id", boardId)
     .eq("status", input.status ?? "backlog")
     .order("position", { ascending: false })
     .limit(1)
@@ -70,6 +97,7 @@ export async function createTask(
   const payload = {
     ...(input.id ? { id: input.id } : {}),
     owner_id: user.id,
+    board_id: boardId,
     title,
     status: input.status ?? "backlog",
     local_date: input.localDate ?? null,
@@ -163,6 +191,29 @@ export async function moveTask(
     responseBody: row as unknown as Json,
   });
 
+  return { ok: true, task: row };
+}
+
+export async function moveTaskToBoard(
+  supabase: BrowserSupabase,
+  task: DbTask,
+  toBoardId: string,
+  toStatus: TaskStatus,
+  position: string,
+): Promise<{ ok: true; task: DbTask } | { ok: false; error: string }> {
+  const { data, error } = await supabase.rpc("move_task_to_board", {
+    p_task_id: task.id,
+    p_to_board_id: toBoardId,
+    p_to_status: toStatus,
+    p_position: position,
+    p_base_version: task.version,
+  });
+  if (error) return { ok: false, error: error.message };
+  const row = data as DbTask | null;
+  if (!row) return { ok: false, error: "Task not found." };
+  if (row.version === task.version) {
+    return { ok: false, error: "This task changed elsewhere. Reload and retry." };
+  }
   return { ok: true, task: row };
 }
 

@@ -92,6 +92,9 @@ export function ReviewView() {
 
       const tasks: TaskRow[] = (tasksRaw ?? []).map((t) => ({
         id: String((t as Record<string, unknown>).id),
+        boardId: (t as Record<string, unknown>).board_id
+          ? String((t as Record<string, unknown>).board_id)
+          : "",
         title: String((t as Record<string, unknown>).title),
         notes: (t as Record<string, unknown>).notes
           ? String((t as Record<string, unknown>).notes)

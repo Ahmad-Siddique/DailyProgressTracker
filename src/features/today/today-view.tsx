@@ -89,6 +89,14 @@ export function TodayView() {
     );
   }
 
+  const defaultBoardId = profileQuery.data?.defaultBoardId ?? null;
+  const boardLabel = (boardId: string): string => {
+    const board = data.boards.find((entry) => entry.id === boardId);
+    return board ? `${board.emoji} ${board.name}` : "";
+  };
+  const showBoardLabel = (boardId: string) =>
+    data.boards.length > 1 && boardId !== defaultBoardId;
+
   const empty =
     data.agenda.timed.length === 0 &&
     data.agenda.untimed.length === 0 &&
@@ -135,6 +143,11 @@ export function TodayView() {
                   {t.startTime ? (
                     <span className="ml-2 text-muted-foreground">
                       {t.startTime.slice(0, 5)}
+                    </span>
+                  ) : null}
+                  {showBoardLabel(t.boardId) ? (
+                    <span className="ml-2 rounded-full border border-border/80 px-2 py-0.5 text-xs text-muted-foreground">
+                      {boardLabel(t.boardId)}
                     </span>
                   ) : null}
                 </SurfaceCard>

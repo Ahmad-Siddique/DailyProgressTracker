@@ -57,6 +57,7 @@ describe("selectWeeklyCompletion", () => {
     const tasks: TaskRow[] = [
       {
         id: "t1",
+        boardId: "b1",
         title: "Done",
         notes: null,
         status: "done",

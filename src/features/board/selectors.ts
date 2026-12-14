@@ -3,6 +3,7 @@ export type TaskPriority = "low" | "normal" | "high";
 
 export type TaskRow = {
   id: string;
+  boardId: string;
   title: string;
   notes: string | null;
   status: TaskStatus;
@@ -19,6 +20,7 @@ export type TaskWindow = { from: string; to: string };
 
 export type TodayAgendaTask = {
   id: string;
+  boardId: string;
   title: string;
   localDate: string;
   startTime: string | null;
@@ -43,6 +45,7 @@ export function selectTodayAgenda(
     .sort((a, b) => a.position.localeCompare(b.position));
   const map = (t: TaskRow): TodayAgendaTask => ({
     id: t.id,
+    boardId: t.boardId,
     title: t.title,
     localDate: t.localDate!,
     startTime: t.startTime,

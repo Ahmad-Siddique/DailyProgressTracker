@@ -8,6 +8,7 @@ import type { TaskRow } from "../../src/features/board/selectors";
 
 const row = (partial: Partial<TaskRow> & Pick<TaskRow, "id" | "position">): TaskRow => ({
   id: partial.id,
+  boardId: partial.boardId ?? "b1",
   position: partial.position,
   title: partial.title ?? "T",
   notes: null,

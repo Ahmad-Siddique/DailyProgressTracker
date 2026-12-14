@@ -70,6 +70,7 @@ export async function onlineTaskCreate(
   userId: string,
   supabase: BrowserSupabase,
   input: {
+    boardId?: string | null;
     title: string;
     localDate?: string | null;
     startTime?: string | null;
@@ -101,6 +102,7 @@ export async function onlineTaskCreate(
     idempotencyKey,
     payload: {
       id,
+      boardId: input.boardId ?? null,
       title: input.title,
       localDate: input.localDate ?? null,
       startTime: input.startTime ?? null,
@@ -114,6 +116,7 @@ export async function onlineTaskCreate(
       id,
       row: {
         id,
+        board_id: input.boardId ?? null,
         title: input.title,
         status: input.status ?? "backlog",
         local_date: input.localDate ?? null,

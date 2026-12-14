@@ -74,6 +74,7 @@ export type LoadedAiData = {
 function mapTaskRow(t: Record<string, unknown>): TaskRow {
   return {
     id: String(t.id),
+    boardId: t.board_id ? String(t.board_id) : "",
     title: String(t.title),
     notes: t.notes ? String(t.notes) : null,
     status: t.status as TaskRow["status"],

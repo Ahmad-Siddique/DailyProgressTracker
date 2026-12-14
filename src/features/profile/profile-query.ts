@@ -9,6 +9,8 @@ export type ProfilePrefs = {
   theme: "light" | "dark" | "system" | null;
   remindersEnabled: boolean;
   reportingCurrency: "PKR" | "USD";
+  defaultBoardId: string | null;
+  version: number;
 };
 
 // Kept apart from the full `["profile"]` row that the settings screen edits.
@@ -22,6 +24,8 @@ const FALLBACK: ProfilePrefs = {
   theme: null,
   remindersEnabled: false,
   reportingCurrency: "PKR",
+  defaultBoardId: null,
+  version: 0,
 };
 
 /**
@@ -58,7 +62,9 @@ export async function fetchProfilePrefs(): Promise<ProfilePrefs> {
 
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, timezone, theme, reminders_enabled, reporting_currency")
+    .select(
+      "id, timezone, theme, reminders_enabled, reporting_currency, default_board_id, version",
+    )
     .eq("id", userId)
     .maybeSingle();
   if (error) throw error;
@@ -70,6 +76,8 @@ export async function fetchProfilePrefs(): Promise<ProfilePrefs> {
         theme: ProfilePrefs["theme"];
         reminders_enabled: boolean | null;
         reporting_currency: ProfilePrefs["reportingCurrency"] | null;
+        default_board_id: string | null;
+        version: number;
       }
     | null;
 
@@ -79,6 +87,8 @@ export async function fetchProfilePrefs(): Promise<ProfilePrefs> {
     theme: row?.theme ?? null,
     remindersEnabled: row?.reminders_enabled ?? false,
     reportingCurrency: row?.reporting_currency ?? "PKR",
+    defaultBoardId: row?.default_board_id ?? null,
+    version: row?.version ?? 0,
   };
   writeCachedProfile(prefs);
   return prefs;

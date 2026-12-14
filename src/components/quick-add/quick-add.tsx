@@ -2,9 +2,16 @@
 
 import * as React from "react";
 import { usePathname } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { createTask } from "@/features/board/api";
+import {
+  BOARDS_QUERY_KEY,
+  fetchBoards,
+  readLastBoard,
+  resolveBoardId,
+} from "@/features/board/boards-api";
+import { useProfileQuery } from "@/features/profile/profile-query";
 import { setQuickAddDirty } from "@/lib/pwa/idb";
 import { onlineTaskCreate } from "@/lib/pwa/online-write";
 import { useOffline } from "@/components/pwa/offline-provider";
@@ -32,6 +39,7 @@ export function QuickAdd({
   const [open, setOpen] = React.useState(false);
   const [kind, setKind] = React.useState<QuickAddKind>("task");
   const [title, setTitle] = React.useState("");
+  const [boardId, setBoardId] = React.useState("");
   const [mandatory, setMandatory] = React.useState(false);
   const [goalId, setGoalId] = React.useState(defaultGoalId ?? "");
   const [goals, setGoals] = React.useState<{ id: string; title: string }[]>([]);
@@ -53,6 +61,14 @@ export function QuickAdd({
   >([]);
   const [funds, setFunds] = React.useState<{ id: string; name: string }[]>([]);
   const panelRef = React.useRef<HTMLDivElement>(null);
+  const profileQuery = useProfileQuery();
+  const boardsQuery = useQuery({
+    queryKey: BOARDS_QUERY_KEY,
+    enabled: open,
+    staleTime: 5 * 60_000,
+    retry: 0,
+    queryFn: async () => fetchBoards(createClient()),
+  });
 
   // Read on each open, so the Today and Yesterday chips can never show a
   // stale date or an empty one.
@@ -91,6 +107,26 @@ export function QuickAdd({
       if (match?.[1]) setGoalId(match[1]);
     }
   }, [defaultGoalId, pathname]);
+
+  React.useEffect(() => {
+    if (!open) setBoardId("");
+  }, [open]);
+
+  React.useEffect(() => {
+    if (!open || boardId) return;
+    const boards = boardsQuery.data;
+    if (!boards || boards.length === 0) return;
+    const tz = readCachedProfile()?.timezone ?? "Asia/Karachi";
+    const today = ownerClock({ timezone: tz }, new Date()).localDate;
+    const resolved = resolveBoardId({
+      urlBoardId: null,
+      lastOpened: readLastBoard(today),
+      boards,
+      defaultBoardId: profileQuery.data?.defaultBoardId ?? null,
+      today,
+    });
+    if (resolved) setBoardId(resolved);
+  }, [open, boardId, boardsQuery.data, profileQuery.data?.defaultBoardId]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -167,6 +203,7 @@ export function QuickAdd({
           return;
         }
         const result = await onlineTaskCreate(uid, supabase, {
+          boardId: boardId || null,
           title: title.trim(),
           localDate: parsed.kind === "timed" ? parsed.localDate : null,
           startTime: parsed.kind === "timed" ? parsed.startTime : null,
@@ -174,6 +211,7 @@ export function QuickAdd({
           mandatory,
           create: async () => {
             const r = await createTask(supabase, {
+              boardId: boardId || null,
               title: title.trim(),
               localDate: parsed.kind === "timed" ? parsed.localDate : null,
               startTime: parsed.kind === "timed" ? parsed.startTime : null,
@@ -477,6 +515,25 @@ export function QuickAdd({
                 />
               </div>
               )}
+              {kind === "task" && (boardsQuery.data?.length ?? 0) > 0 ? (
+                <div className="mt-3">
+                  <Label htmlFor="qa-board">Board</Label>
+                  <select
+                    id="qa-board"
+                    className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    value={boardId}
+                    onChange={(e) => setBoardId(e.target.value)}
+                  >
+                    {(boardsQuery.data ?? [])
+                      .filter((board) => board.archivedAt == null)
+                      .map((board) => (
+                        <option key={board.id} value={board.id}>
+                          {board.emoji} {board.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              ) : null}
               {kind === "task" ? (
                 <label className="mt-2 flex min-h-11 items-center gap-2 text-sm">
                   <input

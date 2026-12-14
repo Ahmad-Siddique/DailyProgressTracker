@@ -54,10 +54,21 @@ export async function seedTask(input: {
   if (!supabase) return null;
   const owner = await ownerId();
   if (!owner) return null;
+  const { data: board } = await supabase
+    .from("boards")
+    .select("id")
+    .eq("owner_id", owner)
+    .is("archived_at", null)
+    .order("position", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  const boardId = (board as { id?: string } | null)?.id;
+  if (!boardId) return null;
   const { data, error } = await supabase
     .from("tasks")
     .insert({
       owner_id: owner,
+      board_id: boardId,
       title: input.title,
       status: input.status,
       local_date: input.localDate,

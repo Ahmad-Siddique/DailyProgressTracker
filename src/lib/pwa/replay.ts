@@ -204,6 +204,7 @@ async function executeOp(
     case "task_create": {
       const p = job.payload as {
         id: string;
+        boardId?: string | null;
         title: string;
         localDate?: string | null;
         startTime?: string | null;
@@ -213,6 +214,7 @@ async function executeOp(
       };
       const result = await createTask(supabase, {
         id: p.id,
+        boardId: p.boardId ?? null,
         title: p.title,
         localDate: p.localDate,
         startTime: p.startTime,

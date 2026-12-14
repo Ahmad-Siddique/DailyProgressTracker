@@ -29,7 +29,7 @@ export async function loadTodayData(
 
   const { from: monthStart, to: monthEnd } = monthRange(clock.monthKey);
 
-  const [tasks, goals, budgetRows, ledgerRows, rateRows, savingsRows] =
+  const [tasks, goals, budgetRows, ledgerRows, rateRows, savingsRows, boardRows] =
     await Promise.all([
       fetchTasks(supabase),
       fetchGoals(supabase),
@@ -47,6 +47,11 @@ export async function loadTodayData(
         .eq("kind", "contribution")
         .gte("occurred_on", monthStart)
         .lte("occurred_on", monthEnd),
+      supabase
+        .from("boards")
+        .select("id, name, emoji")
+        .is("archived_at", null)
+        .order("position", { ascending: true }),
     ]);
 
   const agenda = selectTodayAgenda(tasks, clock.localDate);
@@ -87,8 +92,15 @@ export async function loadTodayData(
       .length,
   };
 
+  const boards = ((boardRows.data ?? []) as Array<{
+    id: string;
+    name: string;
+    emoji: string;
+  }>).map((row) => ({ id: row.id, name: row.name, emoji: row.emoji }));
+
   return {
     today: clock.localDate,
+    boards,
     agenda,
     overdue,
     goalDeadlines,

@@ -32,6 +32,7 @@ export interface Database {
           saved_chats_enabled: boolean;
           fine_mandatory_minor: number;
           fine_other_minor: number;
+          default_board_id: string | null;
           version: number;
           created_at: string;
           updated_at: string;
@@ -48,6 +49,7 @@ export interface Database {
           saved_chats_enabled?: boolean;
           fine_mandatory_minor?: number;
           fine_other_minor?: number;
+          default_board_id?: string | null;
           version?: number;
           created_at?: string;
           updated_at?: string;
@@ -64,10 +66,47 @@ export interface Database {
           saved_chats_enabled?: boolean;
           fine_mandatory_minor?: number;
           fine_other_minor?: number;
+          default_board_id?: string | null;
           version?: number;
           created_at?: string;
           updated_at?: string;
         };
+      };
+      boards: {
+        Row: {
+          id: string;
+          owner_id: string;
+          name: string;
+          emoji: string;
+          color:
+            | "slate"
+            | "blue"
+            | "violet"
+            | "amber"
+            | "rose"
+            | "emerald"
+            | "teal";
+          days: number[];
+          follows_day: boolean;
+          position: string;
+          archived_at: string | null;
+          version: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_id: string;
+          name: string;
+          emoji?: string;
+          color?: Database["public"]["Tables"]["boards"]["Row"]["color"];
+          days?: number[];
+          follows_day?: boolean;
+          position: string;
+          archived_at?: string | null;
+          version?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["boards"]["Insert"]>;
       };
       mutation_receipts: {
         Row: {
@@ -265,6 +304,7 @@ export interface Database {
           start_time: string | null;
           end_time: string | null;
           goal_item_id: string | null;
+          board_id: string;
           position: string;
           completed_at: string | null;
           recurrence_template_id: string | null;
@@ -287,6 +327,7 @@ export interface Database {
           start_time?: string | null;
           end_time?: string | null;
           goal_item_id?: string | null;
+          board_id: string;
           position: string;
           completed_at?: string | null;
           recurrence_template_id?: string | null;
@@ -308,6 +349,7 @@ export interface Database {
           weekdays: number[];
           start_date: string;
           end_date: string | null;
+          board_id: string | null;
           position: string;
           version: number;
           created_at: string;
@@ -539,6 +581,20 @@ export interface Database {
         Args: { p_template_id: string; p_from_date: string };
         Returns: string;
       };
+      move_task_to_board: {
+        Args: {
+          p_task_id: string;
+          p_to_board_id: string;
+          p_to_status: string;
+          p_position: string;
+          p_base_version: number;
+        };
+        Returns: Database["public"]["Tables"]["tasks"]["Row"];
+      };
+      delete_board: {
+        Args: { p_board_id: string; p_move_to_board_id?: string | null };
+        Returns: number;
+      };
       post_transfer: {
         Args: Record<string, unknown>;
         Returns: Json;
@@ -570,3 +626,4 @@ export type GoalRow = Database["public"]["Tables"]["goals"]["Row"];
 export type GoalItemRow = Database["public"]["Tables"]["goal_items"]["Row"];
 export type GoalEntryDbRow = Database["public"]["Tables"]["goal_entries"]["Row"];
 export type TaskRow = Database["public"]["Tables"]["tasks"]["Row"];
+export type BoardRow = Database["public"]["Tables"]["boards"]["Row"];

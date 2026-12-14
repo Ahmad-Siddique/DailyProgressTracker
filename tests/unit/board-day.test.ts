@@ -7,6 +7,7 @@ import {
 
 const base = (overrides: Partial<TaskRow> & Pick<TaskRow, "id">): TaskRow => ({
   id: overrides.id,
+  boardId: overrides.boardId ?? "b1",
   title: overrides.title ?? "Task",
   notes: null,
   status: overrides.status ?? "todo",

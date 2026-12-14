@@ -96,8 +96,14 @@ describe.skipIf(skip)("Phase 5 PWA integration", () => {
 
   it("1 — queued create replayed twice inserts one task row", async () => {
     const id = crypto.randomUUID();
+    const { data: board } = await ownerClient
+      .from("boards")
+      .select("id")
+      .limit(1)
+      .maybeSingle();
     const payload = {
       owner_id: ownerId,
+      board_id: (board as { id: string } | null)?.id,
       id,
       title: "Offline once",
       status: "backlog",
