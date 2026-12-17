@@ -245,11 +245,13 @@ async function attemptModel(
         "HTTP-Referer": origin,
         "X-Title": "Dayboard",
       },
+      // Do not send `reasoning: { enabled: false }`. The `openrouter/free`
+      // router then selects reasoning-only free endpoints, which reject that
+      // field with a 429. Omit it and let the free router choose.
       body: JSON.stringify({
         model: modelId,
         temperature: 0.3,
         max_tokens: MAX_OUTPUT_TOKENS,
-        reasoning: { enabled: false },
         stream: true,
         provider: buildProvider(),
         messages,
@@ -391,7 +393,6 @@ export async function streamOpenRouterChat(
     model: "pending",
     temperature: 0.3,
     max_tokens: MAX_OUTPUT_TOKENS,
-    reasoning: { enabled: false },
     stream: true,
     provider: buildProvider(),
     messages,

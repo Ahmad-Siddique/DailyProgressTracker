@@ -217,14 +217,13 @@ X-Title: Dayboard
 
 No other headers. `X-OpenRouter-Metadata` is not sent. The key never appears in the browser bundle, in Dayboard's JSON responses, or in logs.
 
-The body has only these keys: `model`, `messages`, `max_tokens`, `temperature`, `reasoning`, `stream`, `provider`.
+The body has only these keys: `model`, `messages`, `max_tokens`, `temperature`, `stream`, `provider`.
 
 ```json
 {
   "model": "<one exact id from the qualified free allowlist>",
   "temperature": 0.3,
   "max_tokens": 1200,
-  "reasoning": { "enabled": false },
   "stream": true,
   "provider": {
     "allow_fallbacks": true,
@@ -236,7 +235,7 @@ The body has only these keys: `model`, `messages`, `max_tokens`, `temperature`, 
 }
 ```
 
-When `OPENROUTER_REQUIRE_ZDR=true`, `provider` also contains `"zdr": true`. When it is not true, the `zdr` key is absent. Reasoning is explicitly disabled because free reasoning routes can spend the entire output budget before emitting any answer content.
+When `OPENROUTER_REQUIRE_ZDR=true`, `provider` also contains `"zdr": true`. When it is not true, the `zdr` key is absent. The body does not send `reasoning`. With `reasoning: { "enabled": false }`, the `openrouter/free` router picks reasoning-only free endpoints, and those endpoints reject the request with a 429. When `reasoning` is omitted, the router picks a free endpoint that accepts the request, and reasoning text in the stream is ignored.
 
 The body does not contain `tools`, `tool_choice`, `plugins`, `models`, `route`, `user`, `prompt`, `debug`, `response_format`, or `prediction`.
 

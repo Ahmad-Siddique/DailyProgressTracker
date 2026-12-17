@@ -182,7 +182,7 @@ describe("fake OpenRouter", () => {
       allow_fallbacks: true,
       data_collection: "deny",
     });
-    expect(body?.reasoning).toEqual({ enabled: false });
+    expect(body?.reasoning).toBeUndefined();
     expect(body?.max_tokens).toBe(1200);
   });
 
