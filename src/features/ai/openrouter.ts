@@ -25,7 +25,9 @@ export type OpenRouterDeps = {
 };
 
 export type StreamChatInput = {
-  context: AiContextDocument;
+  context?: AiContextDocument;
+  /** Custom system prompt. Replaces the read-only policy when set. */
+  system?: string;
   userMessages: Array<{ role: "user" | "assistant"; content: string }>;
   onDelta: (text: string) => void;
   onModel: (modelId: string) => void;
@@ -351,6 +353,9 @@ export async function streamOpenRouterChat(
   if (!apiKey || allowlist.length === 0) {
     return { ok: false, code: "misconfigured" };
   }
+  if (!input.system && !input.context) {
+    return { ok: false, code: "misconfigured" };
+  }
 
   const fetchFn = deps.fetchFn ?? fetch;
   const now = deps.now?.() ?? Date.now();
@@ -370,7 +375,12 @@ export async function streamOpenRouterChat(
     "http://127.0.0.1:3000";
 
   const messages = [
-    { role: "system", content: systemContent(input.context) },
+    {
+      role: "system",
+      content:
+        input.system ??
+        (input.context ? systemContent(input.context) : ""),
+    },
     ...input.userMessages.map((m) => ({
       role: m.role,
       content: m.content,

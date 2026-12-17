@@ -189,6 +189,28 @@ export default defineConfig({
         reducedMotion: "reduce",
       },
     },
+    {
+      name: "phase8-desktop",
+      testMatch: /phase8-.*\.spec\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: phase1Base,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
+    {
+      name: "phase8-phone",
+      testMatch: /phase8-.*\.spec\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: phase1Base,
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        deviceScaleFactor: 3,
+        reducedMotion: "reduce",
+      },
+    },
   ],
   webServer: [
     {

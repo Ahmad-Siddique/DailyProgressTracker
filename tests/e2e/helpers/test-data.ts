@@ -85,6 +85,54 @@ export async function seedTask(input: {
   return String((data as { id: string }).id);
 }
 
+export async function listActiveBoards(): Promise<
+  Array<{ id: string; name: string; emoji: string }>
+> {
+  const supabase = adminClient();
+  if (!supabase) return [];
+  const owner = await ownerId();
+  if (!owner) return [];
+  const { data } = await supabase
+    .from("boards")
+    .select("id, name, emoji")
+    .eq("owner_id", owner)
+    .is("archived_at", null)
+    .order("position", { ascending: true });
+  return ((data ?? []) as Array<{ id: string; name: string; emoji: string }>).map(
+    (board) => ({
+      id: String(board.id),
+      name: String(board.name),
+      emoji: String(board.emoji ?? "🗂️"),
+    }),
+  );
+}
+
+export async function createTestBoard(name: string): Promise<string | null> {
+  const supabase = adminClient();
+  if (!supabase) return null;
+  const owner = await ownerId();
+  if (!owner) return null;
+  const { data, error } = await supabase
+    .from("boards")
+    .insert({
+      owner_id: owner,
+      name,
+      emoji: "🧪",
+      color: "teal",
+      position: `e2e${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
+    })
+    .select("id")
+    .single();
+  if (error || !data) return null;
+  return String((data as { id: string }).id);
+}
+
+export async function deleteBoardById(id: string): Promise<void> {
+  const supabase = adminClient();
+  if (!supabase) return;
+  await supabase.from("boards").delete().eq("id", id);
+}
+
 export async function deleteDaySubmission(localDate: string): Promise<void> {
   const supabase = adminClient();
   if (!supabase) return;

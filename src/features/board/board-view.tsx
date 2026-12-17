@@ -41,6 +41,7 @@ import {
 import { applyRecurrenceOnce } from "@/features/board/recurrence";
 import { BoardSwitcher } from "@/features/board/board-switcher";
 import { BoardDialog } from "@/features/board/board-dialog";
+import { BoardChat } from "@/features/board/board-chat";
 import {
   BOARDS_QUERY_KEY,
   fetchBoards,
@@ -1365,6 +1366,15 @@ export function BoardView() {
         onSave={() => void saveTaskEdit()}
         onDelete={() => void deleteTaskEdit()}
         deleting={editDeleting}
+      />
+      <BoardChat
+        boards={boards}
+        currentBoardId={selectedBoardId}
+        onSelectBoard={selectBoard}
+        onTasksChanged={() => {
+          void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+          void queryClient.invalidateQueries({ queryKey: ["today"] });
+        }}
       />
     </section>
   );

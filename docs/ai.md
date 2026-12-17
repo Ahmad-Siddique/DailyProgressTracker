@@ -484,6 +484,18 @@ Logs for a chat attempt are timestamp, route, HTTP status, error class, model id
 
 Dayboard's stream to the browser is `text/event-stream` with `meta` (resolved scope, asOf, truncated, recordRefs, model id), `delta` (`text`), `error` (`code`), and `done`. `meta.model` is the id that produced the stream, chosen by the server.
 
+## Board chat actions
+
+The Board tab has a second, separate chat panel (`POST /api/board-chat`, overlay `src/features/board/board-chat.tsx`, logic in `src/features/board-chat/`). It reuses the same OpenRouter key, free-model allowlist, free-only check, provider privacy settings, retries and error codes as the read-only sidebar. The sidebar above stays read-only.
+
+- The server builds fresh context for each message from the owner's rows: today's date, timezone, active boards and up to 100 tasks (notes cut to 120 characters). If the packed JSON passes 14,000 characters, notes go first, then done tasks, then the oldest open tasks, and `truncated` is set. The browser never sends context.
+- The model replies in plain text and puts task changes in one fenced block tagged `action`: a JSON array of `create_task`, `update_task`, `move_task` or `delete_task` objects. The block is hidden from the visible reply, including while streaming. Only the action fields named in the plan can be set: title, notes, board id, status, local date, start and end time, mandatory. Unknown fields are ignored.
+- Every action is checked before it runs: ids must be UUIDs and belong to the owner, boards must be active, titles are 1 to 200 characters, notes up to 2,000, dates are `YYYY-MM-DD`, times are `HH:MM`, and a block holds at most 20 actions. Actions run on the server with the owner's cookie session, so RLS applies. Column moves call `move_task`; board moves call `move_task_to_board`; new tasks go to the end of their column.
+- Board rule: `create_task` without `boardId` is placed automatically only when the owner has one active board. With two or more active boards the route returns `needs_board` and the panel shows the active boards as chips. A chip click sends `{ kind: "resolve", action, boardId }`, which runs the action without another model call. `move_task` without `boardId` stays on the task's board.
+- Delete rule: `delete_task` always returns `needs_confirm` from a model turn. Only an explicit `resolve` request (the Delete button) removes the row. Cancel keeps the task.
+- Limits: 60 board-chat requests per owner per rolling hour and one in-flight message stream per owner, separate from the sidebar's limits. Chat history stays in the browser page only; no thread rows are written.
+- Errors use the same codes as the sidebar (`free_model_unavailable`, `misconfigured`, `rate_limited`, `busy`, `provider_rate_limited`, `disconnected`, `unauthenticated`, `invalid_request`, plus `context_inconsistent`).
+
 ## Dependencies
 
 - `docs/goals.md` for `selectGoalDetail`, `selectGoalProgress`, `selectStalledItems`, and `formatGoalProgress`.
