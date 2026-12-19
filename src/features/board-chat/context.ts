@@ -13,6 +13,7 @@ export type BoardChatBoard = {
   emoji: string;
   days: number[];
   followsDay: boolean;
+  kind: "daily" | "monthly";
 };
 
 export type BoardChatTask = {
@@ -20,6 +21,7 @@ export type BoardChatTask = {
   boardId: string;
   title: string;
   status: TaskStatus;
+  month: string | null;
   localDate: string | null;
   startTime: string | null;
   endTime: string | null;
@@ -29,6 +31,7 @@ export type BoardChatTask = {
 
 export type BoardChatContextDocument = {
   today: string;
+  currentMonth: string;
   timezone: string;
   currentBoardId: string | null;
   boards: BoardChatBoard[];
@@ -39,6 +42,7 @@ export type BoardChatContextDocument = {
 export type BoardChatContextInput = {
   timezone: string;
   today: string;
+  currentMonth?: string;
   currentBoardId: string | null;
   boards: Array<BoardChatBoard & { position: string }>;
   tasks: Array<BoardChatTask & { position: string }>;
@@ -85,6 +89,7 @@ export function buildBoardChatContext(
       emoji: board.emoji,
       days: Array.isArray(board.days) ? board.days.map(Number) : [],
       followsDay: board.followsDay,
+      kind: board.kind === "monthly" ? "monthly" : "daily",
     }));
   const activeIds = new Set(boards.map((board) => board.id));
   const currentBoardId =
@@ -107,6 +112,7 @@ export function buildBoardChatContext(
     boardId: task.boardId,
     title: task.title,
     status: task.status,
+    month: task.month,
     localDate: task.localDate,
     startTime: shortTime(task.startTime),
     endTime: shortTime(task.endTime),
@@ -114,8 +120,14 @@ export function buildBoardChatContext(
     notes: trimNotes(task.notes),
   }));
 
+  const currentMonth =
+    input.currentMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(input.currentMonth)
+      ? input.currentMonth
+      : input.today.slice(0, 7);
+
   const doc: BoardChatContextDocument = {
     today: input.today,
+    currentMonth,
     timezone: input.timezone,
     currentBoardId,
     boards,
@@ -160,6 +172,7 @@ export async function loadBoardChatContext(
   userId: string,
   currentBoardId: string | null,
   now: Date = new Date(),
+  currentMonth?: string | null,
 ): Promise<{ document: BoardChatContextDocument; timezone: string } | null> {
   const { data: profile } = await supabase
     .from("profiles")
@@ -173,14 +186,14 @@ export async function loadBoardChatContext(
   const [boardsRes, openRes, doneRes] = await Promise.all([
     supabase
       .from("boards")
-      .select("id, name, emoji, days, follows_day, position")
+      .select("id, name, emoji, days, follows_day, kind, position")
       .eq("owner_id", userId)
       .is("archived_at", null)
       .order("position", { ascending: true }),
     supabase
       .from("tasks")
       .select(
-        "id, board_id, title, notes, status, mandatory, local_date, start_time, end_time, position",
+        "id, board_id, title, notes, status, mandatory, month, local_date, start_time, end_time, position",
       )
       .eq("owner_id", userId)
       .in("status", ["backlog", "todo", "in_progress"])
@@ -188,7 +201,7 @@ export async function loadBoardChatContext(
     supabase
       .from("tasks")
       .select(
-        "id, board_id, title, status, mandatory, local_date, start_time, end_time, position",
+        "id, board_id, title, status, mandatory, month, local_date, start_time, end_time, position",
       )
       .eq("owner_id", userId)
       .eq("status", "done")
@@ -202,6 +215,9 @@ export async function loadBoardChatContext(
     emoji: String(row.emoji ?? "🗂️"),
     days: Array.isArray(row.days) ? (row.days as unknown[]).map(Number) : [],
     followsDay: row.follows_day === true,
+    kind: (row.kind === "monthly" ? "monthly" : "daily") as
+      | "daily"
+      | "monthly",
     position: String(row.position ?? ""),
   }));
 
@@ -211,6 +227,7 @@ export async function loadBoardChatContext(
     title: String(row.title),
     status: row.status as TaskStatus,
     mandatory: row.mandatory === true,
+    month: row.month ? String(row.month) : null,
     localDate: row.local_date ? String(row.local_date) : null,
     startTime: row.start_time ? String(row.start_time) : null,
     endTime: row.end_time ? String(row.end_time) : null,
@@ -226,6 +243,7 @@ export async function loadBoardChatContext(
   const document = buildBoardChatContext({
     timezone: clock.timezone,
     today: clock.localDate,
+    ...(currentMonth ? { currentMonth } : {}),
     currentBoardId,
     boards,
     tasks,

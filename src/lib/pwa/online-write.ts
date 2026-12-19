@@ -77,6 +77,7 @@ export async function onlineTaskCreate(
     endTime?: string | null;
     status?: string;
     mandatory?: boolean;
+    month?: string | null;
     create: () => Promise<
       | { ok: true; task: Record<string, unknown> }
       | { ok: false; error: string }
@@ -109,6 +110,7 @@ export async function onlineTaskCreate(
       endTime: input.endTime ?? null,
       status: input.status ?? "backlog",
       mandatory: input.mandatory ?? false,
+      month: input.month ?? null,
     },
     optimisticRecord: {
       recordKey: recordKey("tasks", id),
@@ -117,6 +119,7 @@ export async function onlineTaskCreate(
       row: {
         id,
         board_id: input.boardId ?? null,
+        month: input.month ?? null,
         title: input.title,
         status: input.status ?? "backlog",
         local_date: input.localDate ?? null,

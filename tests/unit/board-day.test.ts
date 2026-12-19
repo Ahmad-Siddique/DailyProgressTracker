@@ -13,6 +13,7 @@ const base = (overrides: Partial<TaskRow> & Pick<TaskRow, "id">): TaskRow => ({
   status: overrides.status ?? "todo",
   priority: null,
   mandatory: overrides.mandatory ?? false,
+  month: null,
   localDate: overrides.localDate ?? null,
   startTime: null,
   endTime: null,

@@ -15,6 +15,7 @@ const row = (partial: Partial<TaskRow> & Pick<TaskRow, "id" | "position">): Task
   status: "todo",
   priority: null,
   mandatory: false,
+  month: null,
   localDate: null,
   startTime: null,
   endTime: null,

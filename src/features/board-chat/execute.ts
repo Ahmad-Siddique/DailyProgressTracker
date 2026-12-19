@@ -1,18 +1,26 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { positionAtEnd } from "@/features/board/position";
+import { monthLabel } from "@/features/board/monthly";
 import { STATUS_LABEL, type TaskStatus } from "@/features/board/selectors";
+import { ownerClock } from "@/lib/clock";
 import type { BoardChatAction, BoardChatActionResult } from "./types";
 
 type Sb = SupabaseClient;
 type Row = Record<string, unknown>;
 
-type BoardInfo = { id: string; name: string; emoji: string };
+type BoardInfo = {
+  id: string;
+  name: string;
+  emoji: string;
+  kind: "daily" | "monthly";
+};
 
 type TaskInfo = {
   id: string;
   title: string;
   status: TaskStatus;
   boardId: string;
+  month: string | null;
   version: number;
   localDate: string | null;
   startTime: string | null;
@@ -42,7 +50,7 @@ function failed(
 async function listActiveBoards(supabase: Sb, userId: string): Promise<BoardInfo[]> {
   const { data } = await supabase
     .from("boards")
-    .select("id, name, emoji")
+    .select("id, name, emoji, kind")
     .eq("owner_id", userId)
     .is("archived_at", null)
     .order("position", { ascending: true });
@@ -50,7 +58,19 @@ async function listActiveBoards(supabase: Sb, userId: string): Promise<BoardInfo
     id: String(row.id),
     name: String(row.name),
     emoji: String(row.emoji ?? "🗂️"),
+    kind: row.kind === "monthly" ? "monthly" : "daily",
   }));
+}
+
+async function currentMonthFor(supabase: Sb, userId: string): Promise<string> {
+  const { data } = await supabase
+    .from("profiles")
+    .select("timezone")
+    .eq("id", userId)
+    .maybeSingle();
+  const timezone =
+    (data as { timezone?: string } | null)?.timezone ?? "Asia/Karachi";
+  return ownerClock({ timezone }, new Date()).monthKey;
 }
 
 async function findTask(
@@ -61,7 +81,7 @@ async function findTask(
   const { data } = await supabase
     .from("tasks")
     .select(
-      "id, title, status, board_id, version, local_date, start_time, end_time, notes, mandatory",
+      "id, title, status, board_id, month, version, local_date, start_time, end_time, notes, mandatory",
     )
     .eq("owner_id", userId)
     .eq("id", taskId)
@@ -73,6 +93,7 @@ async function findTask(
     title: String(row.title),
     status: row.status as TaskStatus,
     boardId: String(row.board_id),
+    month: row.month ? String(row.month) : null,
     version: Number(row.version ?? 1),
     localDate: row.local_date ? String(row.local_date) : null,
     startTime: row.start_time ? String(row.start_time) : null,
@@ -137,6 +158,10 @@ async function runCreate(
   }
 
   const status: TaskStatus = action.status ?? "backlog";
+  const month =
+    target.kind === "monthly"
+      ? (action.month ?? (await currentMonthFor(supabase, opts.userId)))
+      : null;
   const timeProblem = timeError(
     action.localDate ?? null,
     action.startTime ?? null,
@@ -159,6 +184,7 @@ async function runCreate(
       board_id: target.id,
       title: action.title,
       notes: action.notes ?? null,
+      month,
       status,
       local_date: action.localDate ?? null,
       start_time: action.startTime ?? null,
@@ -176,7 +202,10 @@ async function runCreate(
   return {
     action,
     status: "applied",
-    message: `Added “${action.title}” to ${boardLabel(target)} · ${STATUS_LABEL[status]}`,
+    message:
+      target.kind === "monthly" && month
+        ? `Added “${action.title}” to ${boardLabel(target)} · ${monthLabel(month)} · ${STATUS_LABEL[status]}`
+        : `Added “${action.title}” to ${boardLabel(target)} · ${STATUS_LABEL[status]}`,
     taskId: String((data as Row).id),
     boardId: target.id,
     boardName: target.name,
@@ -194,6 +223,14 @@ async function runUpdate(
   const patch: Row = {};
   if (action.title !== undefined) patch.title = action.title;
   if (action.notes !== undefined) patch.notes = action.notes;
+  if (action.month !== undefined) {
+    const boards = await listActiveBoards(supabase, opts.userId);
+    const board = boards.find((entry) => entry.id === task.boardId) ?? null;
+    if (!board || board.kind !== "monthly") {
+      return failed(action, "Months are for monthly boards only.");
+    }
+    patch.month = action.month ?? (await currentMonthFor(supabase, opts.userId));
+  }
   if (action.localDate !== undefined) patch.local_date = action.localDate;
   if (action.startTime !== undefined) patch.start_time = action.startTime;
   if (action.endTime !== undefined) patch.end_time = action.endTime;

@@ -102,6 +102,9 @@ export function ReviewView() {
         status: (t as Record<string, unknown>).status as TaskRow["status"],
         priority: (t as Record<string, unknown>).priority as TaskRow["priority"],
         mandatory: (t as Record<string, unknown>).mandatory === true,
+        month: (t as Record<string, unknown>).month
+          ? String((t as Record<string, unknown>).month)
+          : null,
         localDate: (t as Record<string, unknown>).local_date
           ? String((t as Record<string, unknown>).local_date)
           : null,

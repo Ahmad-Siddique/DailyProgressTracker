@@ -70,6 +70,29 @@ describe("board chat action parser", () => {
     expect(parsed.actionEntries).toHaveLength(1);
   });
 
+  it("accepts a tool_call block used by some free models", () => {
+    const parsed = parseReply(
+      `I'll add it now.<tool_call>action\n[{"type":"create_task","title":"Buy gloves","month":"2026-12"}]`,
+    );
+    expect(parsed.visibleText).toBe("I'll add it now.");
+    expect(parsed.actionEntries).toEqual([
+      { type: "create_task", title: "Buy gloves", month: "2026-12" },
+    ]);
+    expect(parsed.invalidActionBlock).toBe(false);
+  });
+
+  it("accepts a closed tool_call block and hides it from the stream", () => {
+    const parsed = parseReply(
+      `Sure.<tool_call>{"type":"delete_task","taskId":"${TASK_ID}"}</tool_call>Done.`,
+    );
+    expect(parsed.visibleText).toBe("Sure.Done.");
+    expect(parsed.actionEntries).toHaveLength(1);
+    expect(visibleWhileStreaming("Adding it.<tool_call>action\n[")).toBe(
+      "Adding it.",
+    );
+    expect(visibleWhileStreaming("Adding it.<tool")).toBe("Adding it.");
+  });
+
   it("keeps backticks that may start a fence out of the streamed text", () => {
     expect(visibleWhileStreaming("Adding it.")).toBe("Adding it.");
     expect(visibleWhileStreaming("Adding it. `")).toBe("Adding it. ");
@@ -116,6 +139,44 @@ describe("board chat action validation", () => {
       mandatory: true,
     });
     expect(JSON.stringify(parsed.action)).not.toContain("attacker");
+  });
+
+  it("accepts a month on creates and updates and rejects a bad month", () => {
+    const created = parseBoardChatAction({
+      type: "create_task",
+      title: "Save money",
+      boardId: BOARD_ID,
+      month: "2026-12",
+    });
+    expect(created.ok).toBe(true);
+    if (created.ok && created.action.type === "create_task") {
+      expect(created.action.month).toBe("2026-12");
+    }
+    const cleared = parseBoardChatAction({
+      type: "create_task",
+      title: "Save money",
+      month: null,
+    });
+    expect(cleared.ok).toBe(true);
+    if (cleared.ok && cleared.action.type === "create_task") {
+      expect(cleared.action.month).toBeNull();
+    }
+    const updated = parseBoardChatAction({
+      type: "update_task",
+      taskId: TASK_ID,
+      month: "2027-01",
+    });
+    expect(updated.ok).toBe(true);
+    if (updated.ok && updated.action.type === "update_task") {
+      expect(updated.action.month).toBe("2027-01");
+    }
+    expect(
+      parseBoardChatAction({ type: "create_task", title: "Ok", month: "2026-13" })
+        .ok,
+    ).toBe(false);
+    expect(
+      parseBoardChatAction({ type: "create_task", title: "Ok", month: "Dec" }).ok,
+    ).toBe(false);
   });
 
   it("rejects malformed creates", () => {

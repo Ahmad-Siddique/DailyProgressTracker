@@ -18,6 +18,7 @@ function board(id: string, name: string, position: string) {
     emoji: "🗂️",
     days: [],
     followsDay: false,
+    kind: "daily" as const,
     position,
   };
 }
@@ -31,6 +32,7 @@ function task(
     boardId: BOARD_A,
     title: `Task ${index}`,
     status: "todo" as const,
+    month: null,
     localDate: null,
     startTime: null,
     endTime: null,

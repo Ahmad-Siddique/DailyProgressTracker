@@ -183,7 +183,11 @@ export function BoardSwitcher({
                 : "\u00A0"}
           </span>
           <span aria-hidden="true">·</span>
-          <span>{boardDaysLabel(activeBoard.days)}</span>
+          <span>
+            {activeBoard.kind === "monthly"
+              ? "Monthly board · grouped by month"
+              : boardDaysLabel(activeBoard.days)}
+          </span>
         </p>
       ) : null}
     </div>

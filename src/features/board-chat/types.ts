@@ -5,6 +5,7 @@ export type CreateTaskAction = {
   boardId: string | null;
   title: string;
   notes?: string | null;
+  month?: string | null;
   localDate?: string | null;
   startTime?: string | null;
   endTime?: string | null;
@@ -17,6 +18,7 @@ export type UpdateTaskAction = {
   taskId: string;
   title?: string;
   notes?: string | null;
+  month?: string | null;
   localDate?: string | null;
   startTime?: string | null;
   endTime?: string | null;

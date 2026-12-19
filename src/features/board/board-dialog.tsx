@@ -23,6 +23,7 @@ import {
   updateBoard,
   type Board,
   type BoardColor,
+  type BoardKind,
 } from "@/features/board/boards-api";
 import { cn } from "@/lib/utils";
 
@@ -60,6 +61,7 @@ export function BoardDialog({
   const [color, setColor] = React.useState<BoardColor>("slate");
   const [days, setDays] = React.useState<number[]>([]);
   const [followsDay, setFollowsDay] = React.useState(false);
+  const [kind, setKind] = React.useState<BoardKind>("daily");
   const [makeDefault, setMakeDefault] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState("");
   const [confirmDelete, setConfirmDelete] = React.useState(false);
@@ -75,6 +77,7 @@ export function BoardDialog({
     setColor(board?.color ?? "slate");
     setDays(board?.days ?? []);
     setFollowsDay(board?.followsDay ?? false);
+    setKind(board?.kind ?? "daily");
     setMakeDefault(false);
     setDeleteTarget("");
     setConfirmDelete(false);
@@ -141,7 +144,7 @@ export function BoardDialog({
       setError("A board with this name already exists.");
       return;
     }
-    if (followsDay && days.length === 0) {
+    if (kind === "daily" && followsDay && days.length === 0) {
       setError("Pick at least one day, or turn off the daily switch.");
       return;
     }
@@ -163,6 +166,7 @@ export function BoardDialog({
             color,
             days,
             followsDay,
+            kind,
             boards,
           });
       if (!saved.ok) {
@@ -321,6 +325,20 @@ export function BoardDialog({
                 >
                   Weekdays
                 </button>
+                <button
+                  type="button"
+                  className="rounded-full border border-border px-2.5 py-1 text-xs hover:bg-muted"
+                  onClick={() => {
+                    if (!name.trim()) setName("Monthly");
+                    setKind("monthly");
+                    setDays([]);
+                    setFollowsDay(false);
+                    setEmoji("📅");
+                    setColor("teal");
+                  }}
+                >
+                  Monthly
+                </button>
               </div>
             ) : null}
           </div>
@@ -337,6 +355,64 @@ export function BoardDialog({
           </div>
 
           <div className="mt-4 space-y-4">
+            <div className="space-y-2">
+              <Label>Board type</Label>
+              {board ? (
+                <p className="text-sm text-muted-foreground">
+                  {board.kind === "monthly"
+                    ? "Monthly board. Tasks are grouped by month (for example December 2026)."
+                    : "Daily board. The board shows every task on it."}
+                </p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="Board type">
+                    <button
+                      type="button"
+                      aria-pressed={kind === "daily"}
+                      onClick={() => setKind("daily")}
+                      className={cn(
+                        "db-tap rounded-xl border px-3 py-2 text-left text-sm",
+                        kind === "daily"
+                          ? "border-primary/50 bg-accent text-accent-foreground"
+                          : "border-border bg-muted/40",
+                      )}
+                    >
+                      Daily board
+                      <span className="block text-xs text-muted-foreground">
+                        Tasks and a day record
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={kind === "monthly"}
+                      onClick={() => {
+                        setKind("monthly");
+                        setDays([]);
+                        setFollowsDay(false);
+                      }}
+                      className={cn(
+                        "db-tap rounded-xl border px-3 py-2 text-left text-sm",
+                        kind === "monthly"
+                          ? "border-primary/50 bg-accent text-accent-foreground"
+                          : "border-border bg-muted/40",
+                      )}
+                    >
+                      Monthly board
+                      <span className="block text-xs text-muted-foreground">
+                        Tasks for each month, with a month record
+                      </span>
+                    </button>
+                  </div>
+                  {kind === "monthly" ? (
+                    <p className="text-xs text-muted-foreground">
+                      Add monthly tasks such as “complete this”, “buy this” or
+                      “save this”. Each month has its own tasks, record and
+                      dashboard.
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </div>
             <div className="space-y-1.5">
               <Label htmlFor="board-name">Name</Label>
               <Input
@@ -398,6 +474,7 @@ export function BoardDialog({
               </div>
             </div>
 
+            {kind === "daily" ? (
             <div className="space-y-2">
               <Label>Used on</Label>
               <div className="flex flex-wrap gap-1.5">
@@ -459,7 +536,9 @@ export function BoardDialog({
                 the board you pick.
               </p>
             </div>
+            ) : null}
 
+            {kind === "daily" ? (
             <label className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-border/70 px-3 text-sm">
               <span>
                 Open this board automatically on its days
@@ -474,8 +553,9 @@ export function BoardDialog({
                 onChange={(event) => setFollowsDay(event.target.checked)}
               />
             </label>
+            ) : null}
 
-            {sharedDay && sharedDayLabel ? (
+            {kind === "daily" && sharedDay && sharedDayLabel ? (
               <p className="text-xs text-amber-600 dark:text-amber-400" role="status">
                 {sharedDay.name} also opens on {sharedDayLabel}. The default board
                 wins on that day.

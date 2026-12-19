@@ -11,6 +11,7 @@ export const MAX_TASK_NOTES = 2000;
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const TIME_RE = /^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$/;
 const STATUSES: readonly TaskStatus[] = [
   "backlog",
@@ -69,6 +70,17 @@ function parseNotes(value: unknown): string | null | undefined {
   return notes ? notes : null;
 }
 
+type OptionalMonth = { ok: true; value: string | null | undefined } | { ok: false };
+
+function parseMonth(value: unknown): OptionalMonth {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === null || value === "") return { ok: true, value: null };
+  if (typeof value !== "string" || !MONTH_RE.test(value.trim())) {
+    return { ok: false };
+  }
+  return { ok: true, value: value.trim() };
+}
+
 type OptionalDate = { ok: true; value: string | null | undefined } | { ok: false };
 
 function parseLocalDate(value: unknown): OptionalDate {
@@ -125,6 +137,8 @@ export function parseBoardChatAction(raw: unknown): SingleParse {
 
     const notes = parseNotes(raw.notes);
     if (raw.notes !== undefined && notes === undefined) return { ok: false };
+    const month = parseMonth(raw.month);
+    if (!month.ok) return { ok: false };
     const localDate = parseLocalDate(raw.localDate);
     if (!localDate.ok) return { ok: false };
     const startTime = parseTime(raw.startTime);
@@ -152,6 +166,7 @@ export function parseBoardChatAction(raw: unknown): SingleParse {
         boardId,
         title,
         ...(notes !== undefined ? { notes } : {}),
+        ...(month.value !== undefined ? { month: month.value } : {}),
         ...(localDate.value !== undefined ? { localDate: localDate.value } : {}),
         ...(startTime.value !== undefined ? { startTime: startTime.value } : {}),
         ...(endTime.value !== undefined ? { endTime: endTime.value } : {}),
@@ -179,6 +194,12 @@ export function parseBoardChatAction(raw: unknown): SingleParse {
       const notes = parseNotes(raw.notes);
       if (notes === undefined) return { ok: false };
       action.notes = notes;
+      hasField = true;
+    }
+    if (raw.month !== undefined) {
+      const month = parseMonth(raw.month);
+      if (!month.ok) return { ok: false };
+      action.month = month.value ?? null;
       hasField = true;
     }
     if (raw.localDate !== undefined) {
@@ -308,6 +329,16 @@ export type ParsedReply = {
  * Fenced action blocks are hidden from the owner. An unclosed fence is
  * treated as a block that runs to the end of the reply.
  */
+const TOOL_OPEN = "<tool_call>";
+const TOOL_CLOSE = "</tool_call>";
+
+/** Some free models wrap the action in <tool_call>action ... instead of a fence. */
+function stripActionLabel(content: string): string {
+  const trimmed = content.trim();
+  const label = /^(action|actions|json)\s*\n/i.exec(trimmed);
+  return label ? trimmed.slice(label[0].length).trim() : trimmed;
+}
+
 export function parseReply(text: string): ParsedReply {
   let visible = "";
   const actionEntries: unknown[] = [];
@@ -315,12 +346,33 @@ export function parseReply(text: string): ParsedReply {
   let cursor = 0;
 
   while (cursor < text.length) {
-    const start = text.indexOf("```", cursor);
+    const fenceStart = text.indexOf("```", cursor);
+    const toolStart = text.indexOf(TOOL_OPEN, cursor);
+    const start =
+      fenceStart < 0
+        ? toolStart
+        : toolStart < 0
+          ? fenceStart
+          : Math.min(fenceStart, toolStart);
     if (start < 0) {
       visible += text.slice(cursor);
       break;
     }
     visible += text.slice(cursor, start);
+
+    if (start === toolStart) {
+      const contentStart = toolStart + TOOL_OPEN.length;
+      const close = text.indexOf(TOOL_CLOSE, contentStart);
+      const contentEnd = close < 0 ? text.length : close;
+      const content = stripActionLabel(text.slice(contentStart, contentEnd));
+      const check = checkBlock("action", content);
+      if (check.isAction) {
+        actionEntries.push(...check.entries);
+        if (check.invalid) invalidActionBlock = true;
+      }
+      cursor = close < 0 ? text.length : close + TOOL_CLOSE.length;
+      continue;
+    }
 
     let tagEnd = start + 3;
     while (tagEnd < text.length && /[A-Za-z0-9_-]/.test(text[tagEnd]!)) {
@@ -363,7 +415,17 @@ export function parseReply(text: string): ParsedReply {
  */
 export function visibleWhileStreaming(raw: string): string {
   const fence = raw.indexOf("```");
-  const before = fence >= 0 ? raw.slice(0, fence) : raw;
+  const tool = raw.indexOf(TOOL_OPEN);
+  let cut = raw.length;
+  if (fence >= 0) cut = Math.min(cut, fence);
+  if (tool >= 0) cut = Math.min(cut, tool);
+  for (let k = Math.min(TOOL_OPEN.length - 1, raw.length); k >= 1; k -= 1) {
+    if (raw.endsWith(TOOL_OPEN.slice(0, k))) {
+      cut = Math.min(cut, raw.length - k);
+      break;
+    }
+  }
+  const before = raw.slice(0, cut);
   let end = before.length;
   while (end > 0 && before[end - 1] === "`") end -= 1;
   return before.slice(0, end);

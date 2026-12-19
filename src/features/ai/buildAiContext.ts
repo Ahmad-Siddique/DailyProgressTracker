@@ -80,6 +80,7 @@ function mapTaskRow(t: Record<string, unknown>): TaskRow {
     status: t.status as TaskRow["status"],
     priority: t.priority as TaskRow["priority"],
     mandatory: t.mandatory === true,
+    month: t.month ? String(t.month) : null,
     localDate: t.local_date ? String(t.local_date) : null,
     startTime: t.start_time ? String(t.start_time) : null,
     endTime: t.end_time ? String(t.end_time) : null,

@@ -55,6 +55,8 @@ import {
 } from "@/features/board/boards-api";
 import { useProfileQuery } from "@/features/profile/profile-query";
 import { BoardDayPanel } from "@/features/board/board-day-panel";
+import { BoardMonthPanel } from "@/features/board/board-month-panel";
+import { currentMonthKey, isMonthKey, monthLabel } from "@/features/board/monthly";
 import { TaskEditDialog } from "@/features/board/task-edit-dialog";
 import { ownerClock } from "@/lib/clock";
 import {
@@ -293,7 +295,8 @@ export function BoardView() {
   const [editDeleting, setEditDeleting] = React.useState(false);
   const [editError, setEditError] = React.useState<string | null>(null);
   const [resetting, setResetting] = React.useState(false);
-  const [boardTab, setBoardTab] = React.useState<"board" | "day">("board");
+  const [boardTab, setBoardTab] = React.useState<"board" | "day" | "month">("board");
+  const [selectedMonth, setSelectedMonth] = React.useState("");
   const [selectedBoardId, setSelectedBoardId] = React.useState<string | null>(null);
   const [showArchived, setShowArchived] = React.useState(false);
   const [boardDialog, setBoardDialog] = React.useState<{
@@ -393,6 +396,20 @@ export function BoardView() {
   const defaultBoardId = profileQuery.data?.defaultBoardId ?? null;
   const selectedBoard =
     boards.find((board) => board.id === selectedBoardId) ?? null;
+  const isMonthlyBoard = selectedBoard?.kind === "monthly";
+  const currentMonth = currentMonthKey(todayLocal);
+  const monthValue = isMonthKey(selectedMonth) ? selectedMonth : currentMonth;
+
+  React.useEffect(() => {
+    setBoardTab("board");
+  }, [selectedBoardId]);
+
+  const activeTab: "board" | "day" | "month" =
+    isMonthlyBoard && boardTab === "day"
+      ? "board"
+      : !isMonthlyBoard && boardTab === "month"
+        ? "board"
+        : boardTab;
   const pendingBoard = React.useRef<{ id: string; since: number } | null>(null);
 
   React.useEffect(() => {
@@ -558,10 +575,12 @@ export function BoardView() {
 
   const boardTasks = React.useMemo(
     () =>
-      (displayTasks ?? []).filter(
-        (task) => selectedBoardId == null || task.boardId === selectedBoardId,
-      ),
-    [displayTasks, selectedBoardId],
+      (displayTasks ?? [])
+        .filter(
+          (task) => selectedBoardId == null || task.boardId === selectedBoardId,
+        )
+        .filter((task) => !isMonthlyBoard || task.month === monthValue),
+    [displayTasks, selectedBoardId, isMonthlyBoard, monthValue],
   );
 
   const sensors = useSensors(
@@ -1185,37 +1204,72 @@ export function BoardView() {
         <Button
           type="button"
           size="sm"
-          variant={boardTab === "board" ? "default" : "outline"}
+          variant={activeTab === "board" ? "default" : "outline"}
           role="tab"
-          aria-selected={boardTab === "board"}
+          aria-selected={activeTab === "board"}
           onClick={() => setBoardTab("board")}
         >
           Live board
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={boardTab === "day" ? "default" : "outline"}
-          role="tab"
-          aria-selected={boardTab === "day"}
-          onClick={() => setBoardTab("day")}
-        >
-          Day record
-        </Button>
+        {isMonthlyBoard ? (
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "month" ? "default" : "outline"}
+            role="tab"
+            aria-selected={activeTab === "month"}
+            onClick={() => setBoardTab("month")}
+          >
+            Month record
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "day" ? "default" : "outline"}
+            role="tab"
+            aria-selected={activeTab === "day"}
+            onClick={() => setBoardTab("day")}
+          >
+            Day record
+          </Button>
+        )}
       </div>
       {statusMsg ? (
         <p className="mt-2 text-sm text-muted-foreground" role="status">
           {statusMsg}
         </p>
       ) : null}
-      {boardTab === "board" && selectedBoard && boardTasks.length === 0 ? (
+      {activeTab === "board" && selectedBoard && boardTasks.length === 0 ? (
         <EmptyState
           className="mt-4"
-          message={`No tasks on ${selectedBoard.name} yet. Use Quick Add to add one.`}
+          message={
+            isMonthlyBoard
+              ? `No tasks on ${selectedBoard.name} for ${monthLabel(monthValue)} yet. Use Quick Add or Ask to add one.`
+              : `No tasks on ${selectedBoard.name} yet. Use Quick Add to add one.`
+          }
         />
       ) : null}
-      {boardTab === "board" ? (
+      {activeTab === "board" ? (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-3">
+          {isMonthlyBoard ? (
+            <label className="flex items-center gap-2 font-medium text-foreground">
+              Month
+              <input
+                type="month"
+                aria-label="Board month"
+                className="db-input h-9 w-auto py-1 text-sm text-foreground"
+                value={monthValue}
+                onChange={(event) => {
+                  if (event.target.value) setSelectedMonth(event.target.value);
+                }}
+              />
+              <span className="text-xs font-normal text-muted-foreground">
+                {monthLabel(monthValue)}
+              </span>
+            </label>
+          ) : null}
           {goalOptions.length > 0 ? (
             <label className="flex flex-wrap items-center gap-2">
               Goal
@@ -1234,9 +1288,8 @@ export function BoardView() {
                 ))}
               </select>
             </label>
-          ) : (
-            <span />
-          )}
+          ) : null}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {!online ? (
               <span className="text-xs">Reset needs a connection.</span>
@@ -1253,14 +1306,24 @@ export function BoardView() {
           </div>
         </div>
       ) : null}
-      {boardTab === "day" ? (
+      {activeTab === "day" && !isMonthlyBoard ? (
         <BoardDayPanel
           tasks={displayTasks ?? []}
           timezone={ownerTz}
           defaultDate={todayLocal}
         />
       ) : null}
-      {boardTab === "board" ? (
+      {activeTab === "month" && isMonthlyBoard && selectedBoard ? (
+        <BoardMonthPanel
+          boardId={selectedBoard.id}
+          boardName={selectedBoard.name}
+          tasks={displayTasks ?? []}
+          month={monthValue}
+          onMonthChange={setSelectedMonth}
+          defaultMonth={currentMonth}
+        />
+      ) : null}
+      {activeTab === "board" ? (
       <>
       <DndContext
         sensors={sensors}
@@ -1370,6 +1433,7 @@ export function BoardView() {
       <BoardChat
         boards={boards}
         currentBoardId={selectedBoardId}
+        currentMonth={isMonthlyBoard ? monthValue : currentMonth}
         onSelectBoard={selectBoard}
         onTasksChanged={() => {
           void queryClient.invalidateQueries({ queryKey: ["tasks"] });

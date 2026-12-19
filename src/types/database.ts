@@ -88,6 +88,7 @@ export interface Database {
             | "teal";
           days: number[];
           follows_day: boolean;
+          kind: "daily" | "monthly";
           position: string;
           archived_at: string | null;
           version: number;
@@ -102,6 +103,7 @@ export interface Database {
           color?: Database["public"]["Tables"]["boards"]["Row"]["color"];
           days?: number[];
           follows_day?: boolean;
+          kind?: "daily" | "monthly";
           position: string;
           archived_at?: string | null;
           version?: number;
@@ -179,6 +181,31 @@ export interface Database {
           version?: number;
         };
         Update: Partial<Database["public"]["Tables"]["board_day_submissions"]["Insert"]>;
+      };
+      board_month_submissions: {
+        Row: {
+          id: string;
+          owner_id: string;
+          board_id: string;
+          month: string;
+          summary: string | null;
+          snapshot: Json;
+          submitted_at: string;
+          version: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_id: string;
+          board_id: string;
+          month: string;
+          summary?: string | null;
+          snapshot?: Json;
+          submitted_at?: string;
+          version?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["board_month_submissions"]["Insert"]>;
       };
       goals: {
         Row: {
@@ -305,6 +332,7 @@ export interface Database {
           end_time: string | null;
           goal_item_id: string | null;
           board_id: string;
+          month: string | null;
           position: string;
           completed_at: string | null;
           recurrence_template_id: string | null;
@@ -328,6 +356,7 @@ export interface Database {
           end_time?: string | null;
           goal_item_id?: string | null;
           board_id: string;
+          month?: string | null;
           position: string;
           completed_at?: string | null;
           recurrence_template_id?: string | null;

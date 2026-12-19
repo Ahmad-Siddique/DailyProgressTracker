@@ -9,6 +9,7 @@ export type TaskRow = {
   status: TaskStatus;
   priority: TaskPriority | null;
   mandatory: boolean;
+  month: string | null;
   localDate: string | null;
   startTime: string | null;
   endTime: string | null;

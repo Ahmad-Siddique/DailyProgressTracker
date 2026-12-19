@@ -110,6 +110,11 @@ export async function POST(req: Request) {
   }
   const currentBoardId =
     typeof rawBoard === "string" && rawBoard ? rawBoard : null;
+  const rawMonth = body.currentMonth;
+  const currentMonth =
+    typeof rawMonth === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth)
+      ? rawMonth
+      : null;
 
   if (!allowBoardChat(user.id)) {
     return sseError("rate_limited", 429);
@@ -123,6 +128,7 @@ export async function POST(req: Request) {
     user.id,
     currentBoardId,
     new Date(),
+    currentMonth,
   );
   if (!loaded) {
     releaseBoardChat(user.id);

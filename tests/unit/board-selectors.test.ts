@@ -14,6 +14,7 @@ const base = (partial: Partial<TaskRow>): TaskRow => ({
   status: partial.status ?? "backlog",
   priority: partial.priority ?? null,
   mandatory: partial.mandatory ?? false,
+  month: partial.month ?? null,
   localDate: partial.localDate ?? null,
   startTime: partial.startTime ?? null,
   endTime: partial.endTime ?? null,

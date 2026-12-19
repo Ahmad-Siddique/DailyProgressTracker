@@ -522,6 +522,62 @@ describe("board chat executor", () => {
     expect(db.tasks.some((task) => task.id === TASK_DONE)).toBe(false);
   });
 
+  it("adds a task to a monthly board with its month and updates the month", async () => {
+    const db = makeDb();
+    db.boards.push({
+      id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      owner_id: USER,
+      name: "Monthly",
+      emoji: "📅",
+      kind: "monthly",
+      position: "o",
+      archived_at: null,
+    });
+    const supabase = createFakeSupabase(db);
+    const created = await executeBoardChatAction(
+      supabase,
+      {
+        type: "create_task",
+        boardId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        title: "Buy a coat",
+        month: "2026-12",
+        status: "todo",
+      },
+      { userId: USER },
+    );
+    expect(created.status).toBe("applied");
+    expect(created.message).toBe(
+      "Added “Buy a coat” to 📅 Monthly · December 2026 · To Do",
+    );
+    const inserted = db.tasks.find((task) => task.title === "Buy a coat");
+    expect(inserted).toMatchObject({
+      board_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      month: "2026-12",
+    });
+
+    const moved = await executeBoardChatAction(
+      supabase,
+      {
+        type: "update_task",
+        taskId: String(inserted?.id),
+        month: "2027-01",
+      },
+      { userId: USER },
+    );
+    expect(moved.status).toBe("applied");
+    expect(db.tasks.find((task) => task.id === inserted?.id)?.month).toBe(
+      "2027-01",
+    );
+
+    const daily = await executeBoardChatAction(
+      supabase,
+      { type: "update_task", taskId: TASK_1, month: "2027-01" },
+      { userId: USER },
+    );
+    expect(daily.status).toBe("failed");
+    expect(daily.message).toBe("Months are for monthly boards only.");
+  });
+
   it("runs several actions in order and stops at each failed one", async () => {
     const db = makeDb();
     const supabase = createFakeSupabase(db);

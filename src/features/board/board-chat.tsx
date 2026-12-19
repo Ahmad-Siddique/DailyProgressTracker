@@ -299,11 +299,13 @@ function AssistantBubble({
 export function BoardChat({
   boards,
   currentBoardId,
+  currentMonth,
   onSelectBoard,
   onTasksChanged,
 }: {
   boards: Board[];
   currentBoardId: string | null;
+  currentMonth?: string | null;
   onSelectBoard: (boardId: string) => void;
   onTasksChanged: () => void;
 }) {
@@ -406,6 +408,7 @@ export function BoardChat({
           kind: "message",
           text,
           currentBoardId,
+          currentMonth: currentMonth ?? null,
           history,
         }),
         signal: controller.signal,

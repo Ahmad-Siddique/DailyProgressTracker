@@ -15,6 +15,7 @@ export function mapTaskRow(row: DbTask): TaskRow {
     status: row.status,
     priority: row.priority,
     mandatory: row.mandatory === true,
+    month: row.month ?? null,
     localDate: row.local_date,
     startTime: row.start_time,
     endTime: row.end_time,
@@ -42,6 +43,7 @@ export type CreateTaskInput = {
   goalItemId?: string | null;
   status?: TaskStatus;
   mandatory?: boolean;
+  month?: string | null;
 };
 
 export async function createTask(
@@ -104,6 +106,7 @@ export async function createTask(
     start_time: input.startTime ?? null,
     end_time: input.endTime ?? null,
     goal_item_id: input.goalItemId ?? null,
+    ...(input.month ? { month: input.month } : {}),
     ...(input.mandatory ? { mandatory: true } : {}),
     position: nextPos,
     version: 1,

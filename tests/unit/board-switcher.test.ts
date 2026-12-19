@@ -14,6 +14,7 @@ function board(partial: Partial<Board> & Pick<Board, "id">): Board {
     color: partial.color ?? "slate",
     days: partial.days ?? [],
     followsDay: partial.followsDay ?? false,
+    kind: partial.kind ?? "daily",
     position: partial.position ?? "m",
     archivedAt: partial.archivedAt ?? null,
     version: partial.version ?? 1,

@@ -16,6 +16,8 @@ export type BoardColor =
   | "emerald"
   | "teal";
 
+export type BoardKind = "daily" | "monthly";
+
 export type Board = {
   id: string;
   name: string;
@@ -23,6 +25,7 @@ export type Board = {
   color: BoardColor;
   days: number[];
   followsDay: boolean;
+  kind: BoardKind;
   position: string;
   archivedAt: string | null;
   version: number;
@@ -77,6 +80,7 @@ export function mapBoardRow(row: DbBoard): Board {
     color: row.color,
     days: Array.isArray(row.days) ? row.days.map(Number) : [],
     followsDay: row.follows_day === true,
+    kind: row.kind === "monthly" ? "monthly" : "daily",
     position: row.position,
     archivedAt: row.archived_at,
     version: row.version,
@@ -228,6 +232,7 @@ export async function createBoard(
     color: BoardColor;
     days: number[];
     followsDay: boolean;
+    kind?: BoardKind;
     boards: Board[];
   },
 ): Promise<{ ok: true; board: Board } | { ok: false; error: string }> {
@@ -258,8 +263,9 @@ export async function createBoard(
       name,
       emoji: input.emoji,
       color: input.color,
-      days: input.days,
-      follows_day: input.followsDay,
+      days: input.kind === "monthly" ? [] : input.days,
+      follows_day: input.kind === "monthly" ? false : input.followsDay,
+      kind: input.kind ?? "daily",
       position: positionAtEnd(input.boards.map((board) => board.position)),
     })
     .select()

@@ -40,6 +40,7 @@ export function QuickAdd({
   const [kind, setKind] = React.useState<QuickAddKind>("task");
   const [title, setTitle] = React.useState("");
   const [boardId, setBoardId] = React.useState("");
+  const [month, setMonth] = React.useState("");
   const [mandatory, setMandatory] = React.useState(false);
   const [goalId, setGoalId] = React.useState(defaultGoalId ?? "");
   const [goals, setGoals] = React.useState<{ id: string; title: string }[]>([]);
@@ -109,7 +110,10 @@ export function QuickAdd({
   }, [defaultGoalId, pathname]);
 
   React.useEffect(() => {
-    if (!open) setBoardId("");
+    if (!open) {
+      setBoardId("");
+      setMonth("");
+    }
   }, [open]);
 
   React.useEffect(() => {
@@ -173,6 +177,11 @@ export function QuickAdd({
     setPreviewReady(true);
   }, [kind, title]);
 
+  const selectedBoard =
+    (boardsQuery.data ?? []).find((board) => board.id === boardId) ?? null;
+  const monthlyBoard = selectedBoard?.kind === "monthly";
+  const monthValue = month || qaToday.slice(0, 7);
+
   const taskSaveDisabled =
     kind === "task" && (title.trim() === "" || !previewReady || saving);
   const goalSaveDisabled =
@@ -202,6 +211,7 @@ export function QuickAdd({
           setStatus("Not signed in.");
           return;
         }
+        const taskMonth = monthlyBoard ? monthValue : null;
         const result = await onlineTaskCreate(uid, supabase, {
           boardId: boardId || null,
           title: title.trim(),
@@ -209,6 +219,7 @@ export function QuickAdd({
           startTime: parsed.kind === "timed" ? parsed.startTime : null,
           endTime: parsed.kind === "timed" ? parsed.endTime : null,
           mandatory,
+          month: taskMonth,
           create: async () => {
             const r = await createTask(supabase, {
               boardId: boardId || null,
@@ -217,6 +228,7 @@ export function QuickAdd({
               startTime: parsed.kind === "timed" ? parsed.startTime : null,
               endTime: parsed.kind === "timed" ? parsed.endTime : null,
               mandatory,
+              month: taskMonth,
             });
             if (r.ok) return { ok: true, task: r.task as unknown as Record<string, unknown> };
             return { ok: false, error: r.error };
@@ -529,9 +541,22 @@ export function QuickAdd({
                       .map((board) => (
                         <option key={board.id} value={board.id}>
                           {board.emoji} {board.name}
+                          {board.kind === "monthly" ? " (monthly)" : ""}
                         </option>
                       ))}
                   </select>
+                </div>
+              ) : null}
+              {kind === "task" && monthlyBoard ? (
+                <div className="mt-3">
+                  <Label htmlFor="qa-month">Month</Label>
+                  <Input
+                    id="qa-month"
+                    type="month"
+                    className="mt-1 w-auto"
+                    value={monthValue}
+                    onChange={(e) => setMonth(e.target.value)}
+                  />
                 </div>
               ) : null}
               {kind === "task" ? (
