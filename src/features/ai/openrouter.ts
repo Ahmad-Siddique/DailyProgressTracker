@@ -54,8 +54,10 @@ type ModelsCache = {
 
 let modelsCache: ModelsCache | null = null;
 const CACHE_MS = 6 * 60 * 60 * 1000;
-const MAX_ATTEMPTS = 2;
-const MAX_OUTPUT_TOKENS = 1200;
+const MAX_ATTEMPTS = 4;
+const MAX_MODEL_IDS = 2;
+const FIRST_CONTENT_MS = 30_000;
+const MAX_OUTPUT_TOKENS = 4096;
 
 export function resetOpenRouterTestState(): void {
   modelsCache = null;
@@ -247,7 +249,9 @@ async function attemptModel(
       },
       // Do not send `reasoning: { enabled: false }`. The `openrouter/free`
       // router then selects reasoning-only free endpoints, which reject that
-      // field with a 429. Omit it and let the free router choose.
+      // field with a 429. Omit it and let the free router choose. Free
+      // reasoning models count hidden reasoning against `max_tokens`, so the
+      // 4096 cap leaves room for visible text after the reasoning.
       body: JSON.stringify({
         model: modelId,
         temperature: 0.3,
@@ -280,7 +284,7 @@ async function attemptModel(
     const decoder = new TextDecoder();
     let buffer = "";
     let hadDelta = false;
-    const firstContentDeadline = Date.now() + 30_000;
+    const firstContentDeadline = Date.now() + FIRST_CONTENT_MS;
     let actualModel: string | null = null;
     const readWithTimeout = (ms: number) =>
       new Promise<{ done: boolean; value?: Uint8Array }>((resolve, reject) => {
@@ -297,7 +301,19 @@ async function attemptModel(
         );
       });
 
+    const abortNoContent = async (): Promise<AttemptResult> => {
+      controller.abort();
+      await reader.cancel().catch(() => {});
+      return failure();
+    };
+
     while (true) {
+      // Reasoning-only streams can run for minutes without visible text.
+      // Cut them off at the first-content deadline so the router can be asked
+      // again for a route that sends a real reply.
+      if (!hadDelta && Date.now() >= firstContentDeadline) {
+        return await abortNoContent();
+      }
       let chunk: { done: boolean; value?: Uint8Array };
       try {
         chunk = await readWithTimeout(
@@ -320,6 +336,9 @@ async function attemptModel(
       for (const d of parsed.deltas) {
         hadDelta = true;
         onDelta(d);
+      }
+      if (!hadDelta && Date.now() >= firstContentDeadline) {
+        return await abortNoContent();
       }
       if (parsed.done) break;
     }
@@ -404,8 +423,21 @@ export async function streamOpenRouterChat(
   let sawPrivacyOnly = true;
   let attempts = 0;
 
-  for (const modelId of candidates.slice(0, MAX_ATTEMPTS)) {
+  // `openrouter/free` picks a route at random for each request. A no-text
+  // attempt (for example a slow reasoning route) can succeed on the same id
+  // again, so the same allowlisted id is retried after that failure. Router
+  // 429 and privacy failures exclude an id instead.
+  const modelIds = candidates.slice(0, MAX_MODEL_IDS);
+  const excluded = new Set<string>();
+  const tries = new Map<string, number>();
+
+  while (attempts < MAX_ATTEMPTS) {
+    const modelId = modelIds
+      .filter((id) => !excluded.has(id))
+      .sort((a, b) => (tries.get(a) ?? 0) - (tries.get(b) ?? 0))[0];
+    if (!modelId) break;
     attempts += 1;
+    tries.set(modelId, (tries.get(modelId) ?? 0) + 1);
     input.onModel(modelId);
     let hadDelta = false;
     const wrappedOnDelta = (text: string) => {
@@ -445,8 +477,12 @@ export async function streamOpenRouterChat(
 
     if (!result.rateLimited) saw429Only = false;
     if (!result.privacyFailure) sawPrivacyOnly = false;
+    if (result.rateLimited || result.privacyFailure) excluded.add(modelId);
 
-    if (attempts < Math.min(MAX_ATTEMPTS, candidates.length)) {
+    if (
+      attempts < MAX_ATTEMPTS &&
+      modelIds.some((id) => !excluded.has(id))
+    ) {
       await sleep(retryDelay);
     }
   }

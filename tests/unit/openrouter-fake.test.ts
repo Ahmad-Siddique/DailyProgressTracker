@@ -183,7 +183,7 @@ describe("fake OpenRouter", () => {
       data_collection: "deny",
     });
     expect(body?.reasoning).toBeUndefined();
-    expect(body?.max_tokens).toBe(1200);
+    expect(body?.max_tokens).toBe(4096);
   });
 
   it("falls back to the next allowlisted free model after a router 429", async () => {
@@ -335,6 +335,58 @@ describe("fake OpenRouter", () => {
     );
     expect(result).toEqual({ ok: false, code: "misconfigured" });
     expect(state.calls).toHaveLength(0);
+  });
+
+  it("retries the same model when a stream has reasoning but no text", async () => {
+    process.env.OPENROUTER_FREE_MODELS = "openrouter/free";
+    let completions = 0;
+    const encoder = new TextEncoder();
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/models")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: "openrouter/free", pricing: { prompt: "0", completion: "0" } },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      completions += 1;
+      const lines =
+        completions === 1
+          ? [
+              'data: {"model":"slow/reasoner:free","choices":[{"delta":{"reasoning":"thinking"}}]}\n\n',
+              "data: [DONE]\n\n",
+            ]
+          : [
+              'data: {"model":"fast/model:free","choices":[{"delta":{"content":"Here are three priorities"}}]}\n\n',
+              "data: [DONE]\n\n",
+            ];
+      const stream = new ReadableStream({
+        start(controller) {
+          for (const line of lines) controller.enqueue(encoder.encode(line));
+          controller.close();
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }) as typeof fetch;
+    let text = "";
+    const result = await streamOpenRouterChat(
+      {
+        context: context(),
+        userMessages: [{ role: "user", content: "Help me plan my day" }],
+        onDelta: (d) => {
+          text += d;
+        },
+        onModel: () => {},
+      },
+      { fetchFn, now: () => Date.now(), retryDelayMs: 0, sleepFn: async () => {} },
+    );
+    expect(completions).toBe(2);
+    expect(text).toBe("Here are three priorities");
+    expect(result).toEqual({ ok: true, modelId: "fast/model:free" });
   });
 
   it("does not call a second model after a delta was forwarded", async () => {
