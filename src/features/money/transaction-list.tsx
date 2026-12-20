@@ -13,6 +13,11 @@ import {
 import { localDayLabel } from "@/lib/clock";
 import { voidEntry } from "./api";
 import {
+  PAYMENT_METHODS,
+  normalizePaymentMethod,
+  type PaymentMethod,
+} from "./payment-methods";
+import {
   formatMinor,
   selectFxRateForMonth,
   selectTagTotals,
@@ -43,6 +48,7 @@ export function TransactionList({
   const [kind, setKind] = React.useState<"all" | "expense" | "income">("all");
   const [query, setQuery] = React.useState("");
   const [tagFilter, setTagFilter] = React.useState<string | null>(null);
+  const [methodFilter, setMethodFilter] = React.useState<PaymentMethod | "">("");
   const [visible, setVisible] = React.useState(20);
   const [status, setStatus] = React.useState<string | null>(null);
 
@@ -65,6 +71,11 @@ export function TransactionList({
   const rows = data.ledger
     .filter((e) => e.occurredOn.startsWith(month) && e.voidedAt == null)
     .filter((e) => kind === "all" || e.kind === kind)
+    .filter(
+      (e) =>
+        methodFilter === "" ||
+        normalizePaymentMethod(e.paymentMethod) === methodFilter,
+    )
     .filter(
       (e) => !selectedCategoryId || e.categoryId === selectedCategoryId,
     )
@@ -137,14 +148,30 @@ export function TransactionList({
         </span>
       </div>
 
-      <div className="mt-2">
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <Input
           aria-label="Search transactions"
           type="search"
-          placeholder="Search description or category"
+          placeholder="Search description, category or payment method"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          className="min-w-[12rem] flex-1"
         />
+        <select
+          aria-label="Filter by payment method"
+          className="db-input w-full sm:w-auto"
+          value={methodFilter}
+          onChange={(e) =>
+            setMethodFilter(e.target.value as PaymentMethod | "")
+          }
+        >
+          <option value="">All payment methods</option>
+          {PAYMENT_METHODS.map((method) => (
+            <option key={method} value={method}>
+              {method}
+            </option>
+          ))}
+        </select>
       </div>
 
       {tagTotals.length > 0 ? (

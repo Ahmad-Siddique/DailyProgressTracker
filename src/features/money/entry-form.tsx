@@ -19,6 +19,7 @@ import {
   DEFAULT_PAYMENT_METHOD,
   PAYMENT_METHODS,
   normalizePaymentMethod,
+  pickAccountIdForMethod,
 } from "./payment-methods";
 import { formatMinor, selectFrequentExpenses } from "./selectors";
 import { MAX_TAGS, parseTagInput } from "./tags";
@@ -139,8 +140,13 @@ export function EntryForm({
   }, [data.accounts, activeCategories]);
 
   const yesterday = shiftLocalDate(data.today, -1);
+  const resolvedAccountId = pickAccountIdForMethod(
+    data.accounts,
+    paymentMethod,
+    accountId,
+  );
   const selectedAccount =
-    data.accounts.find((a) => a.id === accountId) ?? null;
+    data.accounts.find((a) => a.id === resolvedAccountId) ?? null;
   const currency = selectedAccount?.currency ?? "PKR";
   const previewMinor = React.useMemo(() => {
     const parsed = parseAmountExpression(amount);
@@ -158,7 +164,7 @@ export function EntryForm({
     !saving &&
     amount.trim() !== "" &&
     categoryId !== "" &&
-    accountId !== "";
+    resolvedAccountId !== "";
 
   function fillFromEntry(entry: {
     accountId: string;
@@ -207,7 +213,7 @@ export function EntryForm({
       }
       const supabase = createClient();
       const input = {
-        accountId,
+        accountId: resolvedAccountId,
         categoryId,
         amountMinor: minor,
         occurredOn: occurredOn || data.today,
@@ -424,21 +430,6 @@ export function EntryForm({
                 Add a {kind} category below.
               </p>
             ) : null}
-          </div>
-          <div>
-            <Label htmlFor="money-account">Account</Label>
-            <select
-              id="money-account"
-              className="db-input mt-1 w-full"
-              value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
-            >
-              {data.accounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name} · {account.currency}
-                </option>
-              ))}
-            </select>
           </div>
           <div>
             <Label htmlFor="money-payment-method">Payment through</Label>

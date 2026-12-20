@@ -21,6 +21,7 @@ import {
   DEFAULT_PAYMENT_METHOD,
   PAYMENT_METHODS,
   normalizePaymentMethod,
+  pickAccountIdForMethod,
 } from "@/features/money/payment-methods";
 import { createContribution } from "@/features/savings/api";
 import { taskTimePreviewSentence, parseTaskTime } from "@/lib/task-parse";
@@ -196,9 +197,14 @@ export function QuickAdd({
   const goalSaveDisabled =
     kind === "goal_item" &&
     (title.trim() === "" || !goalId || saving);
+  const resolvedAccountId = pickAccountIdForMethod(
+    accounts,
+    paymentMethod,
+    accountId,
+  );
   const expenseSaveDisabled =
     kind === "expense" &&
-    (amount.trim() === "" || !accountId || !categoryId || saving);
+    (amount.trim() === "" || !resolvedAccountId || !categoryId || saving);
   const contributionSaveDisabled =
     kind === "contribution" &&
     (amount.trim() === "" || !fundId || saving);
@@ -285,7 +291,7 @@ export function QuickAdd({
             idempotencyKey: `expense:${crypto.randomUUID()}`,
             payload: {
               id: crypto.randomUUID(),
-              accountId,
+              accountId: resolvedAccountId,
               categoryId,
               amountMinor: minor.toString(),
               occurredOn: saveDate,
@@ -297,7 +303,7 @@ export function QuickAdd({
           return;
         }
         const result = await createExpense(supabase, {
-          accountId,
+          accountId: resolvedAccountId,
           categoryId,
           amountMinor: minor,
           occurredOn: saveDate,
@@ -446,10 +452,15 @@ export function QuickAdd({
                     value={expenseNote}
                     onChange={(e) => setExpenseNote(e.target.value)}
                   />
+                  <Label htmlFor="qa-date">When</Label>
+                  <Input
+                    id="qa-date"
+                    type="date"
+                    className="w-auto"
+                    value={expenseDate || qaToday}
+                    onChange={(e) => setExpenseDate(e.target.value)}
+                  />
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="mr-1 text-xs text-muted-foreground">
-                      When
-                    </span>
                     {[
                       { label: "Today", value: qaToday },
                       { label: "Yesterday", value: shiftLocalDate(qaToday, -1) },
@@ -485,19 +496,6 @@ export function QuickAdd({
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <Label htmlFor="qa-acct">Account</Label>
-                  <select
-                    id="qa-acct"
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    value={accountId}
-                    onChange={(e) => setAccountId(e.target.value)}
-                  >
-                    {accounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
                       </option>
                     ))}
                   </select>
