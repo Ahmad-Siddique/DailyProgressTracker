@@ -1,5 +1,5 @@
 -- Run once in Supabase SQL Editor if pnpm db:push:cloud is unavailable.
--- Files: 15
+-- Files: 16
 
 -- ## 20260101000000_phase1.sql
 -- Phase 1: single-owner auth, profiles, mutation_receipts
@@ -2245,3 +2245,22 @@ drop trigger if exists board_month_submissions_updated_at on public.board_month_
 create trigger board_month_submissions_updated_at
   before update on public.board_month_submissions
   for each row execute function public.set_updated_at();
+
+
+-- ## 20261212000000_payment_methods.sql
+-- Payment method on money entries. Existing rows default to Easypaisa.
+
+alter table public.ledger_entries
+  add column if not exists payment_method text not null default 'Easypaisa';
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'ledger_entries_payment_method_check'
+  ) then
+    alter table public.ledger_entries
+      add constraint ledger_entries_payment_method_check
+      check (payment_method in ('Cash', 'Easypaisa', 'Meezan', 'Nayapay', 'Sadapay', 'Jazzcash'));
+  end if;
+end
+$$;

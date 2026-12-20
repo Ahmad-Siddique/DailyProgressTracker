@@ -19,6 +19,7 @@ export type LedgerEntryRow = {
   transferLeg: "out" | "in" | null;
   note?: string | null;
   tags?: string[];
+  paymentMethod?: string | null;
   recurringId?: string | null;
   version?: number;
 };
@@ -863,6 +864,7 @@ export type FrequentExpense = {
   currency: Currency;
   categoryId: string;
   accountId: string;
+  paymentMethod: string | null;
   count: number;
   display: string;
 };
@@ -894,6 +896,7 @@ export function selectFrequentExpenses(
       currency: entry.currency,
       categoryId: entry.categoryId,
       accountId: entry.accountId,
+      paymentMethod: entry.paymentMethod ?? null,
       count: 1,
       display: formatMinor(entry.amountMinor, entry.currency),
     });

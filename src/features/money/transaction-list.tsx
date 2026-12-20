@@ -73,7 +73,9 @@ export function TransactionList({
       const category = e.categoryId
         ? (categoryName.get(e.categoryId) ?? "")
         : "";
-      return `${e.note ?? ""} ${category}`.toLowerCase().includes(search);
+      return `${e.note ?? ""} ${category} ${e.paymentMethod ?? ""}`
+        .toLowerCase()
+        .includes(search);
     })
     .filter(
       (e) =>
@@ -204,7 +206,13 @@ export function TransactionList({
                   const account = accountName.get(entry.accountId) ?? "Account";
                   const note = entry.note?.trim() ?? "";
                   const title = note || category;
-                  const meta = note ? `${category} · ${account}` : account;
+                  const meta = [
+                    note ? category : null,
+                    account,
+                    entry.paymentMethod,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
                   const sign =
                     entry.kind === "expense"
                       ? "-"

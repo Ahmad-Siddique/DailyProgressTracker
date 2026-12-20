@@ -100,6 +100,7 @@ function mapLedger(e: Record<string, unknown>): LedgerEntryRow {
     occurredOn: String(e.occurred_on),
     voidedAt: e.voided_at ? String(e.voided_at) : null,
     transferLeg: e.transfer_leg as LedgerEntryRow["transferLeg"],
+    paymentMethod: e.payment_method ? String(e.payment_method) : null,
   };
 }
 

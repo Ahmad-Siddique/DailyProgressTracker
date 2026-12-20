@@ -1,4 +1,6 @@
 import type { createClient } from "@/lib/supabase/client";
+import { loadExpenseDefaults } from "./api";
+import { normalizePaymentMethod } from "./payment-methods";
 
 type BrowserSupabase = ReturnType<typeof createClient>;
 
@@ -76,6 +78,9 @@ export async function applyDueRecurringOnce(
       const ownerId = session?.user.id;
       if (!ownerId) return 0;
 
+      const paymentMethod = normalizePaymentMethod(
+        loadExpenseDefaults().paymentMethod,
+      );
       let posted = 0;
       for (const rule of rules) {
         const lastPosted = rule.last_posted_on
@@ -98,6 +103,7 @@ export async function applyDueRecurringOnce(
           currency: String(rule.currency),
           occurred_on: date,
           note: (rule.description as string | null) ?? null,
+          payment_method: paymentMethod,
           recurring_id: String(rule.id),
           version: 1,
         }));

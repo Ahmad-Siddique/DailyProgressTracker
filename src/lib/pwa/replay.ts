@@ -287,6 +287,7 @@ async function executeOp(
         amountMinor: string;
         occurredOn: string;
         note?: string | null;
+        paymentMethod?: string;
       };
       const result = await createExpense(supabase, {
         id: p.id,
@@ -295,6 +296,7 @@ async function executeOp(
         amountMinor: BigInt(p.amountMinor),
         occurredOn: p.occurredOn,
         note: p.note,
+        paymentMethod: p.paymentMethod,
       });
       if (!result.ok) {
         const conflict = /version conflict/i.test(result.error);

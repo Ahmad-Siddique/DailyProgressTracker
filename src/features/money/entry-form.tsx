@@ -15,6 +15,11 @@ import {
   parseAmountExpression,
 } from "./amount-expression";
 import { formatMinorInput } from "./minor";
+import {
+  DEFAULT_PAYMENT_METHOD,
+  PAYMENT_METHODS,
+  normalizePaymentMethod,
+} from "./payment-methods";
 import { formatMinor, selectFrequentExpenses } from "./selectors";
 import { MAX_TAGS, parseTagInput } from "./tags";
 import type { MoneyData } from "./types";
@@ -69,6 +74,9 @@ export function EntryForm({
   const [tags, setTags] = React.useState("");
   const [categoryId, setCategoryId] = React.useState("");
   const [accountId, setAccountId] = React.useState("");
+  const [paymentMethod, setPaymentMethod] = React.useState<string>(
+    DEFAULT_PAYMENT_METHOD,
+  );
   const [occurredOn, setOccurredOn] = React.useState(
     month === data.today.slice(0, 7) ? data.today : `${month}-01`,
   );
@@ -113,6 +121,7 @@ export function EntryForm({
 
   React.useEffect(() => {
     const defaults = loadExpenseDefaults();
+    setPaymentMethod(normalizePaymentMethod(defaults.paymentMethod));
     const validAccount = data.accounts.find((a) => a.id === defaults.accountId);
     const validCategory = activeCategories.find(
       (c) => c.id === defaults.categoryId,
@@ -157,10 +166,14 @@ export function EntryForm({
     kind: "expense" | "income" | "transfer";
     amountMinor: bigint;
     note?: string | null;
+    paymentMethod?: string | null;
   }) {
     const entryKind = entry.kind === "income" ? "income" : "expense";
     setKind(entryKind);
     if (entry.note) setDescription(entry.note);
+    if (entry.paymentMethod) {
+      setPaymentMethod(normalizePaymentMethod(entry.paymentMethod));
+    }
     setAmount(formatMinorInput(entry.amountMinor));
     setAccountId(entry.accountId);
     if (entry.categoryId) {
@@ -200,6 +213,7 @@ export function EntryForm({
         occurredOn: occurredOn || data.today,
         note: description.trim() || null,
         tags: parsedTags,
+        paymentMethod,
       };
       const result =
         kind === "expense"
@@ -267,6 +281,7 @@ export function EntryForm({
                     kind: "expense",
                     amountMinor: item.amountMinor,
                     note: item.description,
+                    paymentMethod: item.paymentMethod,
                   })
                 }
                 className="db-tap-y rounded-full border border-border/80 bg-muted/60 px-3 py-1 text-xs transition-colors hover:border-primary/40 hover:bg-accent/60"
@@ -425,6 +440,21 @@ export function EntryForm({
               ))}
             </select>
           </div>
+          <div>
+            <Label htmlFor="money-payment-method">Payment through</Label>
+            <select
+              id="money-payment-method"
+              className="db-input mt-1 w-full"
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value)}
+            >
+              {PAYMENT_METHODS.map((method) => (
+                <option key={method} value={method}>
+                  {method}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div>
@@ -484,6 +514,10 @@ export function EntryForm({
             ·
           </span>
           <span className="truncate">{categoryLabel}</span>
+          <span aria-hidden className="text-muted-foreground">
+            ·
+          </span>
+          <span>{paymentMethod}</span>
           <span aria-hidden className="text-muted-foreground">
             ·
           </span>

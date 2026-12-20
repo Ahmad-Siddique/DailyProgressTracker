@@ -1,4 +1,5 @@
 import type { BudgetInput, FxRateRow, LedgerEntryRow } from "./selectors";
+import { normalizePaymentMethod } from "./payment-methods";
 import { normalizeTags } from "./tags";
 
 export function mapLedgerRow(row: Record<string, unknown>): LedgerEntryRow {
@@ -14,6 +15,9 @@ export function mapLedgerRow(row: Record<string, unknown>): LedgerEntryRow {
     transferLeg: (row.transfer_leg as LedgerEntryRow["transferLeg"]) ?? null,
     note: row.note ? String(row.note) : null,
     tags: normalizeTags(row.tags),
+    paymentMethod: row.payment_method
+      ? normalizePaymentMethod(row.payment_method)
+      : null,
     recurringId: row.recurring_id ? String(row.recurring_id) : null,
     version: Number(row.version ?? 1),
   };

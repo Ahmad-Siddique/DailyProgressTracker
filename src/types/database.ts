@@ -464,6 +464,7 @@ export interface Database {
           occurred_on: string;
           note: string | null;
           tags: string[];
+          payment_method: string;
           recurring_id: string | null;
           voided_at: string | null;
           transfer_group_id: string | null;

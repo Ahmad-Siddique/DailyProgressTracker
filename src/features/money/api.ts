@@ -1,11 +1,13 @@
 import type { createClient } from "@/lib/supabase/client";
 import { uuid } from "@/lib/uuid";
+import { normalizePaymentMethod } from "./payment-methods";
 
 type Supabase = ReturnType<typeof createClient>;
 
 export type MoneyDefaults = {
   categoryId: string | null;
   accountId: string | null;
+  paymentMethod?: string | null;
 };
 
 const DEFAULTS_KEY = "dayboard.money.expense.defaults";
@@ -49,6 +51,7 @@ async function createLedgerEntry(
     occurredOn: string;
     note?: string | null;
     tags?: string[];
+    paymentMethod?: string;
     baseVersion?: number;
   },
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
@@ -77,6 +80,7 @@ async function createLedgerEntry(
     occurred_on: input.occurredOn,
     note: input.note?.trim() ? input.note.trim() : null,
     tags: input.tags ?? [],
+    payment_method: normalizePaymentMethod(input.paymentMethod),
     version: input.baseVersion ?? 1,
   });
   if (error) return { ok: false, error: error.message };
@@ -93,6 +97,7 @@ export async function createExpense(
     occurredOn: string;
     note?: string | null;
     tags?: string[];
+    paymentMethod?: string;
     baseVersion?: number;
   },
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
@@ -101,6 +106,7 @@ export async function createExpense(
     saveExpenseDefaults({
       categoryId: input.categoryId,
       accountId: input.accountId,
+      paymentMethod: normalizePaymentMethod(input.paymentMethod),
     });
   }
   return result;
@@ -116,10 +122,18 @@ export async function createIncome(
     occurredOn: string;
     note?: string | null;
     tags?: string[];
+    paymentMethod?: string;
     baseVersion?: number;
   },
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
-  return createLedgerEntry(supabase, { ...input, kind: "income" });
+  const result = await createLedgerEntry(supabase, { ...input, kind: "income" });
+  if (result.ok) {
+    saveExpenseDefaults({
+      ...loadExpenseDefaults(),
+      paymentMethod: normalizePaymentMethod(input.paymentMethod),
+    });
+  }
+  return result;
 }
 
 export async function createRecurringRule(

@@ -17,6 +17,11 @@ import { onlineTaskCreate } from "@/lib/pwa/online-write";
 import { useOffline } from "@/components/pwa/offline-provider";
 import { createGoalItem, fetchGoals } from "@/features/goals/api";
 import { createExpense, loadExpenseDefaults } from "@/features/money/api";
+import {
+  DEFAULT_PAYMENT_METHOD,
+  PAYMENT_METHODS,
+  normalizePaymentMethod,
+} from "@/features/money/payment-methods";
 import { createContribution } from "@/features/savings/api";
 import { taskTimePreviewSentence, parseTaskTime } from "@/lib/task-parse";
 import { ownerClock, shiftLocalDate } from "@/lib/clock";
@@ -53,6 +58,9 @@ export function QuickAdd({
   const [expenseDate, setExpenseDate] = React.useState("");
   const [accountId, setAccountId] = React.useState("");
   const [categoryId, setCategoryId] = React.useState("");
+  const [paymentMethod, setPaymentMethod] = React.useState<string>(
+    DEFAULT_PAYMENT_METHOD,
+  );
   const [fundId, setFundId] = React.useState("");
   const [accounts, setAccounts] = React.useState<{ id: string; name: string }[]>(
     [],
@@ -158,6 +166,7 @@ export function QuickAdd({
       setFunds((fundRows ?? []) as { id: string; name: string }[]);
       setAccountId(defaults.accountId ?? accts?.[0]?.id ?? "");
       setCategoryId(defaults.categoryId ?? cats?.[0]?.id ?? "");
+      setPaymentMethod(normalizePaymentMethod(defaults.paymentMethod));
       setFundId(fundRows?.[0]?.id ?? "");
     })();
   }, [open, goalId]);
@@ -281,6 +290,7 @@ export function QuickAdd({
               amountMinor: minor.toString(),
               occurredOn: saveDate,
               note,
+              paymentMethod,
             },
           });
           setStatus("Queued — waiting to save.");
@@ -292,6 +302,7 @@ export function QuickAdd({
           amountMinor: minor,
           occurredOn: saveDate,
           note,
+          paymentMethod,
         });
         if (!result.ok) {
           setStatus(result.error);
@@ -487,6 +498,19 @@ export function QuickAdd({
                     {accounts.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Label htmlFor="qa-payment-method">Payment through</Label>
+                  <select
+                    id="qa-payment-method"
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    value={paymentMethod}
+                    onChange={(e) => setPaymentMethod(e.target.value)}
+                  >
+                    {PAYMENT_METHODS.map((method) => (
+                      <option key={method} value={method}>
+                        {method}
                       </option>
                     ))}
                   </select>
