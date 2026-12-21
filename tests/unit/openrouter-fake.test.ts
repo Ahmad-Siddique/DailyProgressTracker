@@ -389,6 +389,77 @@ describe("fake OpenRouter", () => {
     expect(result).toEqual({ ok: true, modelId: "fast/model:free" });
   });
 
+  it("starts a parallel attempt when the first sends no text and uses the first reply", async () => {
+    process.env.OPENROUTER_FREE_MODELS = "openrouter/free";
+    let completions = 0;
+    const encoder = new TextEncoder();
+    const fetchFn = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/models")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: "openrouter/free", pricing: { prompt: "0", completion: "0" } },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      completions += 1;
+      if (completions === 1) {
+        const stalled = new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'data: {"model":"slow/reasoner:free","choices":[{"delta":{"reasoning":"thinking"}}]}\n\n',
+              ),
+            );
+            init?.signal?.addEventListener("abort", () => {
+              controller.error(new Error("aborted"));
+            });
+          },
+        });
+        return new Response(stalled, { status: 200 });
+      }
+      const fast = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'data: {"model":"fast/model:free","choices":[{"delta":{"content":"Start with the mandatory tasks."}}]}\n\n',
+            ),
+          );
+          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          controller.close();
+        },
+      });
+      return new Response(fast, { status: 200 });
+    }) as typeof fetch;
+    let text = "";
+    const result = await streamOpenRouterChat(
+      {
+        context: context(),
+        userMessages: [{ role: "user", content: "Help me plan my day" }],
+        onDelta: (d) => {
+          text += d;
+        },
+        onModel: () => {},
+      },
+      {
+        fetchFn,
+        now: () => Date.now(),
+        hedgeDelayMs: 10,
+        retryDelayMs: 0,
+        sleepFn: async () => {},
+      },
+    );
+    expect(completions).toBe(2);
+    expect(text).toBe("Start with the mandatory tasks.");
+    expect(result).toEqual({ ok: true, modelId: "fast/model:free" });
+  });
+
   it("does not call a second model after a delta was forwarded", async () => {
     const state: FakeOpenRouterState = {
       models: [

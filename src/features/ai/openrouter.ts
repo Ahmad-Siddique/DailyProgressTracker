@@ -22,6 +22,7 @@ export type OpenRouterDeps = {
   now?: () => number;
   sleepFn?: (ms: number) => Promise<void>;
   retryDelayMs?: number;
+  hedgeDelayMs?: number;
 };
 
 export type StreamChatInput = {
@@ -56,7 +57,11 @@ let modelsCache: ModelsCache | null = null;
 const CACHE_MS = 6 * 60 * 60 * 1000;
 const MAX_ATTEMPTS = 4;
 const MAX_MODEL_IDS = 2;
-const FIRST_CONTENT_MS = 30_000;
+// The free router picks a backend for each request, and its reasoning routes
+// can take 10 to 90 seconds or more to send visible text. Start another
+// attempt when no text arrived yet; the first attempt that streams text wins.
+const FIRST_CONTENT_MS = 120_000;
+const HEDGE_DELAY_MS = 8_000;
 const MAX_OUTPUT_TOKENS = 4096;
 
 export function resetOpenRouterTestState(): void {
@@ -361,10 +366,6 @@ export function getLastCompletionsBody(): unknown {
 
 let lastRecordedBody: unknown = null;
 
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 export async function streamOpenRouterChat(
   input: StreamChatInput,
   deps: OpenRouterDeps = {},
@@ -417,83 +418,161 @@ export async function streamOpenRouterChat(
     messages,
   };
 
-  const sleep = deps.sleepFn ?? defaultSleep;
-  const retryDelay = deps.retryDelayMs ?? 250;
+  const hedgeDelay = deps.hedgeDelayMs ?? HEDGE_DELAY_MS;
   let saw429Only = true;
   let sawPrivacyOnly = true;
-  let attempts = 0;
+  let attemptsStarted = 0;
+  let inFlight = 0;
 
-  // `openrouter/free` picks a route at random for each request. A no-text
-  // attempt (for example a slow reasoning route) can succeed on the same id
-  // again, so the same allowlisted id is retried after that failure. Router
-  // 429 and privacy failures exclude an id instead.
+  // `openrouter/free` picks a route for each request. A slow reasoning route
+  // can still send text after 10 to 90 seconds, and a stalled route never
+  // sends text. If no visible text arrives within the hedge delay, start
+  // another attempt in parallel. The first attempt to stream visible text
+  // becomes the reply; the others are aborted. Router 429 and privacy
+  // failures exclude an id for the rest of the turn.
   const modelIds = candidates.slice(0, MAX_MODEL_IDS);
   const excluded = new Set<string>();
   const tries = new Map<string, number>();
 
-  while (attempts < MAX_ATTEMPTS) {
-    const modelId = modelIds
-      .filter((id) => !excluded.has(id))
-      .sort((a, b) => (tries.get(a) ?? 0) - (tries.get(b) ?? 0))[0];
-    if (!modelId) break;
-    attempts += 1;
-    tries.set(modelId, (tries.get(modelId) ?? 0) + 1);
-    input.onModel(modelId);
-    let hadDelta = false;
-    const wrappedOnDelta = (text: string) => {
-      hadDelta = true;
-      input.onDelta(text);
+  return await new Promise<StreamChatResult>((resolve) => {
+    type Attempt = {
+      modelId: string;
+      controller: AbortController;
+      actualModel: string | null;
+    };
+    const attempts: Attempt[] = [];
+    let winner: Attempt | null = null;
+    let settled = false;
+    let hedgeTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const finish = (result: StreamChatResult) => {
+      if (settled) return;
+      settled = true;
+      if (hedgeTimer !== null) {
+        clearTimeout(hedgeTimer);
+        hedgeTimer = null;
+      }
+      for (const attempt of attempts) attempt.controller.abort();
+      resolve(result);
     };
 
-    const result = await attemptModel(
-      fetchFn,
-      modelId,
-      messages,
-      apiKey,
-      origin,
-      wrappedOnDelta,
-      input.onModel,
-      input.signal,
-    );
+    const finishWithError = () => {
+      if (saw429Only) {
+        finish({ ok: false, code: "provider_rate_limited" });
+      } else if (attemptsStarted > 0 && sawPrivacyOnly) {
+        finish({ ok: false, code: "no_qualifying_route" });
+      } else {
+        finish({ ok: false, code: "free_model_unavailable" });
+      }
+    };
 
-    if (input.signal?.aborted) {
-      return { ok: false, code: "disconnected" };
-    }
-    if (result.ok) {
-      const actualModel = result.actualModel ?? modelId;
-      lastRecordedBody = { ...(lastRecordedBody as object), model: actualModel };
-      return { ok: true, modelId: actualModel };
-    }
+    const pickModelId = (): string | null =>
+      modelIds
+        .filter((id) => !excluded.has(id))
+        .sort((a, b) => (tries.get(a) ?? 0) - (tries.get(b) ?? 0))[0] ?? null;
 
-    if (hadDelta) {
-      return { ok: false, code: "disconnected" };
-    }
-    if (result.authFailure) {
-      return { ok: false, code: "misconfigured" };
-    }
-    if (!result.retry) {
-      return { ok: false, code: "disconnected" };
-    }
+    const startAttempt = () => {
+      if (settled || winner) return;
+      if (input.signal?.aborted) {
+        finish({ ok: false, code: "disconnected" });
+        return;
+      }
+      if (attemptsStarted >= MAX_ATTEMPTS) return;
+      const modelId = pickModelId();
+      if (!modelId) return;
+      attemptsStarted += 1;
+      inFlight += 1;
+      tries.set(modelId, (tries.get(modelId) ?? 0) + 1);
+      const attempt: Attempt = {
+        modelId,
+        controller: new AbortController(),
+        actualModel: null,
+      };
+      attempts.push(attempt);
+      if (hedgeTimer !== null) clearTimeout(hedgeTimer);
+      hedgeTimer = setTimeout(() => {
+        hedgeTimer = null;
+        startAttempt();
+      }, hedgeDelay);
 
-    if (!result.rateLimited) saw429Only = false;
-    if (!result.privacyFailure) sawPrivacyOnly = false;
-    if (result.rateLimited || result.privacyFailure) excluded.add(modelId);
+      const onDelta = (text: string) => {
+        if (settled) return;
+        if (!winner) {
+          winner = attempt;
+          if (hedgeTimer !== null) {
+            clearTimeout(hedgeTimer);
+            hedgeTimer = null;
+          }
+          for (const other of attempts) {
+            if (other !== attempt) other.controller.abort();
+          }
+          input.onModel(attempt.actualModel ?? modelId);
+          input.onDelta(text);
+        } else if (winner === attempt) {
+          input.onDelta(text);
+        }
+      };
 
-    if (
-      attempts < MAX_ATTEMPTS &&
-      modelIds.some((id) => !excluded.has(id))
-    ) {
-      await sleep(retryDelay);
-    }
-  }
+      const onModel = (id: string) => {
+        attempt.actualModel = id;
+        if (winner === attempt && !settled) input.onModel(id);
+      };
 
-  if (saw429Only) {
-    return { ok: false, code: "provider_rate_limited" };
-  }
-  if (attempts > 0 && sawPrivacyOnly) {
-    return { ok: false, code: "no_qualifying_route" };
-  }
-  return { ok: false, code: "free_model_unavailable" };
+      void attemptModel(
+        fetchFn,
+        modelId,
+        messages,
+        apiKey,
+        origin,
+        onDelta,
+        onModel,
+        attempt.controller.signal,
+      ).then((result) => {
+        inFlight -= 1;
+        if (settled) return;
+        if (winner === attempt) {
+          if (result.ok) {
+            const actualModel =
+              result.actualModel ?? attempt.actualModel ?? modelId;
+            lastRecordedBody = {
+              ...(lastRecordedBody as object),
+              model: actualModel,
+            };
+            finish({ ok: true, modelId: actualModel });
+          } else {
+            finish({ ok: false, code: "disconnected" });
+          }
+          return;
+        }
+        if (winner) return;
+        if (input.signal?.aborted) {
+          finish({ ok: false, code: "disconnected" });
+          return;
+        }
+        if (result.ok) return;
+        if (result.authFailure) {
+          finish({ ok: false, code: "misconfigured" });
+          return;
+        }
+        if (!result.retry) {
+          finish({ ok: false, code: "disconnected" });
+          return;
+        }
+        if (!result.rateLimited) saw429Only = false;
+        if (!result.privacyFailure) sawPrivacyOnly = false;
+        if (result.rateLimited || result.privacyFailure) excluded.add(modelId);
+        if (hedgeTimer !== null) {
+          clearTimeout(hedgeTimer);
+          hedgeTimer = null;
+        }
+        startAttempt();
+        if (!winner && inFlight === 0) finishWithError();
+      });
+    };
+
+    startAttempt();
+    if (!winner && attemptsStarted === 0) finishWithError();
+  });
 }
 
 export function buildForwardedMessages(
