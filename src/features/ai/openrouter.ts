@@ -55,14 +55,26 @@ type ModelsCache = {
 
 let modelsCache: ModelsCache | null = null;
 const CACHE_MS = 6 * 60 * 60 * 1000;
-const MAX_ATTEMPTS = 4;
+const MAX_ATTEMPTS = 6;
 const MAX_MODEL_IDS = 2;
 // The free router picks a backend for each request, and its reasoning routes
-// can take 10 to 90 seconds or more to send visible text. Start another
-// attempt when no text arrived yet; the first attempt that streams text wins.
-const FIRST_CONTENT_MS = 120_000;
+// can take 20 to 100 seconds or more to send visible text. Keep a rolling
+// hedge of attempts while no text arrived yet; the first attempt that streams
+// text wins.
+const FIRST_CONTENT_MS = 150_000;
 const HEDGE_DELAY_MS = 8_000;
 const MAX_OUTPUT_TOKENS = 4096;
+const REASONING_PARAMS = { effort: "minimal" };
+
+function logInfo(message: string): void {
+  if (process.env.NODE_ENV === "test") return;
+  console.info(message);
+}
+
+function logWarn(message: string): void {
+  if (process.env.NODE_ENV === "test") return;
+  console.warn(message);
+}
 
 export function resetOpenRouterTestState(): void {
   modelsCache = null;
@@ -202,13 +214,14 @@ function parseSseChunks(buffer: string): {
 }
 
 type AttemptResult =
-  | { ok: true; hadDelta: true; actualModel: string | null }
+  | { ok: true; actualModel: string | null }
   | {
       ok: false;
       retry: boolean;
       rateLimited: boolean;
       privacyFailure: boolean;
       authFailure: boolean;
+      outcome: string;
     };
 
 async function attemptModel(
@@ -227,6 +240,7 @@ async function attemptModel(
   const headerTimer = setTimeout(() => controller.abort(), 30_000);
 
   const failure = (
+    outcome: string,
     overrides: Partial<{
       retry: boolean;
       rateLimited: boolean;
@@ -239,6 +253,7 @@ async function attemptModel(
     rateLimited: false,
     privacyFailure: false,
     authFailure: false,
+    outcome,
     ...overrides,
   });
 
@@ -252,16 +267,20 @@ async function attemptModel(
         "HTTP-Referer": origin,
         "X-Title": "Dayboard",
       },
-      // Do not send `reasoning: { enabled: false }`. The `openrouter/free`
-      // router then selects reasoning-only free endpoints, which reject that
-      // field with a 429. Omit it and let the free router choose. Free
-      // reasoning models count hidden reasoning against `max_tokens`, so the
-      // 4096 cap leaves room for visible text after the reasoning.
+      // Ask for minimal hidden reasoning. Without it the free router's
+      // reasoning routes spend 400 to 1300 tokens thinking before the first
+      // visible text, which pushes the reply to 20 to 100 seconds. With
+      // `minimal` effort the first text usually arrives in 5 to 25 seconds.
+      // Do not send `reasoning: { enabled: false }` or `effort: "none"`;
+      // those requests returned 429 from the free router. Free reasoning
+      // models count hidden reasoning against `max_tokens`, so the 4096 cap
+      // still leaves room for visible text after the reasoning.
       body: JSON.stringify({
         model: modelId,
         temperature: 0.3,
         max_tokens: MAX_OUTPUT_TOKENS,
         stream: true,
+        reasoning: REASONING_PARAMS,
         provider: buildProvider(),
         messages,
       }),
@@ -270,19 +289,19 @@ async function attemptModel(
     clearTimeout(headerTimer);
 
     if (res.status === 401 || res.status === 403) {
-      return failure({ retry: false, authFailure: true });
+      return failure(`http_${res.status}`, { retry: false, authFailure: true });
     }
     if (res.status === 402) {
-      return failure();
+      return failure("http_402");
     }
     if (res.status === 429) {
-      return failure({ rateLimited: true });
+      return failure("http_429", { rateLimited: true });
     }
     if (res.status === 404) {
-      return failure({ privacyFailure: true });
+      return failure("http_404", { privacyFailure: true });
     }
     if (!res.ok || !res.body) {
-      return failure();
+      return failure(res.ok ? "no_body" : `http_${res.status}`);
     }
 
     const reader = res.body.getReader();
@@ -309,7 +328,7 @@ async function attemptModel(
     const abortNoContent = async (): Promise<AttemptResult> => {
       controller.abort();
       await reader.cancel().catch(() => {});
-      return failure();
+      return failure("first_content_timeout");
     };
 
     while (true) {
@@ -326,7 +345,7 @@ async function attemptModel(
         );
       } catch {
         await reader.cancel().catch(() => {});
-        return failure();
+        return failure(hadDelta ? "idle_timeout" : "stream_timeout");
       }
       if (chunk.done) break;
       const value = chunk.value;
@@ -349,11 +368,11 @@ async function attemptModel(
     }
 
     if (!hadDelta) {
-      return failure();
+      return failure("empty_stream");
     }
-    return { ok: true, hadDelta, actualModel };
+    return { ok: true, actualModel };
   } catch {
-    return failure();
+    return failure("network");
   } finally {
     signal?.removeEventListener("abort", onAbort);
     clearTimeout(headerTimer);
@@ -414,6 +433,7 @@ export async function streamOpenRouterChat(
     temperature: 0.3,
     max_tokens: MAX_OUTPUT_TOKENS,
     stream: true,
+    reasoning: REASONING_PARAMS,
     provider: buildProvider(),
     messages,
   };
@@ -423,15 +443,17 @@ export async function streamOpenRouterChat(
   let sawPrivacyOnly = true;
   let attemptsStarted = 0;
   let inFlight = 0;
+  const turnStartedAt = Date.now();
 
   // `openrouter/free` picks a route for each request. A slow reasoning route
-  // can still send text after 10 to 90 seconds, and a stalled route never
-  // sends text. If no visible text arrives within the hedge delay, start
-  // another attempt in parallel. The first attempt to stream visible text
-  // becomes the reply; the others are aborted. Router 429 and privacy
-  // failures exclude an id for the rest of the turn.
+  // can still send text after 20 to 100 seconds, a throttled upstream free
+  // model returns 429, and a stalled route never sends text. Keep a rolling
+  // hedge of attempts in parallel: start another attempt after the hedge
+  // delay while no visible text arrived, and start the next one at once when
+  // an attempt ends without text (including 429 and privacy 404, because the
+  // router can pick a different free backend for each request). The first
+  // attempt to stream visible text becomes the reply; the others are aborted.
   const modelIds = candidates.slice(0, MAX_MODEL_IDS);
-  const excluded = new Set<string>();
   const tries = new Map<string, number>();
 
   return await new Promise<StreamChatResult>((resolve) => {
@@ -445,30 +467,37 @@ export async function streamOpenRouterChat(
     let settled = false;
     let hedgeTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const finish = (result: StreamChatResult) => {
-      if (settled) return;
-      settled = true;
+    const clearHedge = () => {
       if (hedgeTimer !== null) {
         clearTimeout(hedgeTimer);
         hedgeTimer = null;
       }
+    };
+
+    const finish = (result: StreamChatResult) => {
+      if (settled) return;
+      settled = true;
+      clearHedge();
       for (const attempt of attempts) attempt.controller.abort();
       resolve(result);
     };
 
     const finishWithError = () => {
-      if (saw429Only) {
-        finish({ ok: false, code: "provider_rate_limited" });
+      let code: AiErrorCode = "free_model_unavailable";
+      if (attemptsStarted > 0 && saw429Only) {
+        code = "provider_rate_limited";
       } else if (attemptsStarted > 0 && sawPrivacyOnly) {
-        finish({ ok: false, code: "no_qualifying_route" });
-      } else {
-        finish({ ok: false, code: "free_model_unavailable" });
+        code = "no_qualifying_route";
       }
+      logWarn(
+        `[ai] turn failed code=${code} attempts=${attemptsStarted} ms=${Date.now() - turnStartedAt}`,
+      );
+      finish({ ok: false, code });
     };
 
     const pickModelId = (): string | null =>
       modelIds
-        .filter((id) => !excluded.has(id))
+        .slice()
         .sort((a, b) => (tries.get(a) ?? 0) - (tries.get(b) ?? 0))[0] ?? null;
 
     const startAttempt = () => {
@@ -489,7 +518,8 @@ export async function streamOpenRouterChat(
         actualModel: null,
       };
       attempts.push(attempt);
-      if (hedgeTimer !== null) clearTimeout(hedgeTimer);
+      const attemptStartedAt = Date.now();
+      clearHedge();
       hedgeTimer = setTimeout(() => {
         hedgeTimer = null;
         startAttempt();
@@ -499,10 +529,7 @@ export async function streamOpenRouterChat(
         if (settled) return;
         if (!winner) {
           winner = attempt;
-          if (hedgeTimer !== null) {
-            clearTimeout(hedgeTimer);
-            hedgeTimer = null;
-          }
+          clearHedge();
           for (const other of attempts) {
             if (other !== attempt) other.controller.abort();
           }
@@ -530,6 +557,11 @@ export async function streamOpenRouterChat(
       ).then((result) => {
         inFlight -= 1;
         if (settled) return;
+        // Losing attempts are aborted when the winner sends its first text.
+        if (winner && winner !== attempt) return;
+        logInfo(
+          `[ai] attempt model=${modelId} route=${attempt.actualModel ?? "-"} outcome=${result.ok ? "text" : result.outcome} ms=${Date.now() - attemptStartedAt}`,
+        );
         if (winner === attempt) {
           if (result.ok) {
             const actualModel =
@@ -538,6 +570,9 @@ export async function streamOpenRouterChat(
               ...(lastRecordedBody as object),
               model: actualModel,
             };
+            logInfo(
+              `[ai] turn ok model=${actualModel} attempts=${attemptsStarted} ms=${Date.now() - turnStartedAt}`,
+            );
             finish({ ok: true, modelId: actualModel });
           } else {
             finish({ ok: false, code: "disconnected" });
@@ -551,6 +586,9 @@ export async function streamOpenRouterChat(
         }
         if (result.ok) return;
         if (result.authFailure) {
+          logWarn(
+            `[ai] turn failed code=misconfigured attempts=${attemptsStarted} ms=${Date.now() - turnStartedAt}`,
+          );
           finish({ ok: false, code: "misconfigured" });
           return;
         }
@@ -560,11 +598,7 @@ export async function streamOpenRouterChat(
         }
         if (!result.rateLimited) saw429Only = false;
         if (!result.privacyFailure) sawPrivacyOnly = false;
-        if (result.rateLimited || result.privacyFailure) excluded.add(modelId);
-        if (hedgeTimer !== null) {
-          clearTimeout(hedgeTimer);
-          hedgeTimer = null;
-        }
+        clearHedge();
         startAttempt();
         if (!winner && inFlight === 0) finishWithError();
       });

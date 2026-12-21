@@ -182,7 +182,7 @@ describe("fake OpenRouter", () => {
       allow_fallbacks: true,
       data_collection: "deny",
     });
-    expect(body?.reasoning).toBeUndefined();
+    expect(body?.reasoning).toEqual({ effort: "minimal" });
     expect(body?.max_tokens).toBe(4096);
   });
 
@@ -286,7 +286,8 @@ describe("fake OpenRouter", () => {
     const models = state.calls
       .filter((c) => c.url.includes("completions"))
       .map((c) => (c.body as { model: string }).model);
-    expect(models).toEqual(["openrouter/free"]);
+    expect(models.length).toBe(6);
+    expect(models.every((id) => id === "openrouter/free")).toBe(true);
   });
 
   it("returns free_model_unavailable when no allowlist id is free", async () => {
@@ -505,5 +506,189 @@ describe("fake OpenRouter", () => {
       .filter((c) => c.url.includes("completions"))
       .map((c) => (c.body as { model: string }).model);
     expect(models).toEqual(["free-a"]);
+  });
+
+  function sequenceFetch(steps: Array<{ status: number; body?: string } | { text: string; model?: string }>) {
+    const encoder = new TextEncoder();
+    let completions = 0;
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/models")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: "openrouter/free", pricing: { prompt: "0", completion: "0" } },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      const step = steps[Math.min(completions, steps.length - 1)];
+      completions += 1;
+      if (!step || !("text" in step)) {
+        return new Response(step && "body" in step ? step.body ?? "" : "", {
+          status: step && "status" in step ? step.status : 500,
+        });
+      }
+      const line = `data: ${JSON.stringify({
+        ...(step.model ? { model: step.model } : {}),
+        choices: [{ delta: { content: step.text } }],
+      })}\n\n`;
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode(line));
+          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          controller.close();
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }) as typeof fetch;
+    return { fetchFn, calls: () => completions };
+  }
+
+  it("retries openrouter/free after an upstream 429 and uses the next reply", async () => {
+    process.env.OPENROUTER_FREE_MODELS = "openrouter/free";
+    const fake = sequenceFetch([
+      { status: 429, body: "upstream rate limit" },
+      { text: "Here is your plan.", model: "fast/model:free" },
+    ]);
+    let text = "";
+    const result = await streamOpenRouterChat(
+      {
+        context: context(),
+        userMessages: [{ role: "user", content: "Help me plan my day" }],
+        onDelta: (d) => {
+          text += d;
+        },
+        onModel: () => {},
+      },
+      { fetchFn: fake.fetchFn, now: () => Date.now() },
+    );
+    expect(fake.calls()).toBe(2);
+    expect(text).toBe("Here is your plan.");
+    expect(result).toEqual({ ok: true, modelId: "fast/model:free" });
+  });
+
+  it("retries openrouter/free after a privacy 404 and uses the next reply", async () => {
+    process.env.OPENROUTER_FREE_MODELS = "openrouter/free";
+    const fake = sequenceFetch([
+      { status: 404, body: "no allowed providers" },
+      { text: "Try these three tasks first.", model: "fast/model:free" },
+    ]);
+    let text = "";
+    const result = await streamOpenRouterChat(
+      {
+        context: context(),
+        userMessages: [{ role: "user", content: "Help me plan my day" }],
+        onDelta: (d) => {
+          text += d;
+        },
+        onModel: () => {},
+      },
+      { fetchFn: fake.fetchFn, now: () => Date.now() },
+    );
+    expect(fake.calls()).toBe(2);
+    expect(text).toBe("Try these three tasks first.");
+    expect(result).toEqual({ ok: true, modelId: "fast/model:free" });
+  });
+
+  it("keeps hedging past four silent attempts and uses the first reply", async () => {
+    process.env.OPENROUTER_FREE_MODELS = "openrouter/free";
+    let completions = 0;
+    const encoder = new TextEncoder();
+    const fetchFn = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/models")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: "openrouter/free", pricing: { prompt: "0", completion: "0" } },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      completions += 1;
+      if (completions <= 4) {
+        const stalled = new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'data: {"model":"slow/reasoner:free","choices":[{"delta":{"reasoning":"thinking"}}]}\n\n',
+              ),
+            );
+            init?.signal?.addEventListener("abort", () => {
+              controller.error(new Error("aborted"));
+            });
+          },
+        });
+        return new Response(stalled, { status: 200 });
+      }
+      const fast = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'data: {"model":"fast/model:free","choices":[{"delta":{"content":"Start with the mandatory tasks."}}]}\n\n',
+            ),
+          );
+          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          controller.close();
+        },
+      });
+      return new Response(fast, { status: 200 });
+    }) as typeof fetch;
+    let text = "";
+    const result = await streamOpenRouterChat(
+      {
+        context: context(),
+        userMessages: [{ role: "user", content: "Help me plan my day" }],
+        onDelta: (d) => {
+          text += d;
+        },
+        onModel: () => {},
+      },
+      { fetchFn, now: () => Date.now(), hedgeDelayMs: 10 },
+    );
+    expect(completions).toBe(5);
+    expect(text).toBe("Start with the mandatory tasks.");
+    expect(result).toEqual({ ok: true, modelId: "fast/model:free" });
+  });
+
+  it("returns no_qualifying_route when every attempt is a privacy 404", async () => {
+    process.env.OPENROUTER_FREE_MODELS = "openrouter/free";
+    const fake = sequenceFetch([{ status: 404, body: "no allowed providers" }]);
+    const result = await streamOpenRouterChat(
+      {
+        context: context(),
+        userMessages: [{ role: "user", content: "hello" }],
+        onDelta: () => {},
+        onModel: () => {},
+      },
+      { fetchFn: fake.fetchFn, now: () => Date.now() },
+    );
+    expect(fake.calls()).toBe(6);
+    expect(result).toEqual({ ok: false, code: "no_qualifying_route" });
+  });
+
+  it("returns free_model_unavailable when failures mix 404 and 402", async () => {
+    process.env.OPENROUTER_FREE_MODELS = "openrouter/free";
+    const fake = sequenceFetch([
+      { status: 404, body: "no allowed providers" },
+      { status: 402, body: "payment required" },
+    ]);
+    const result = await streamOpenRouterChat(
+      {
+        context: context(),
+        userMessages: [{ role: "user", content: "hello" }],
+        onDelta: () => {},
+        onModel: () => {},
+      },
+      { fetchFn: fake.fetchFn, now: () => Date.now() },
+    );
+    expect(fake.calls()).toBe(6);
+    expect(result).toEqual({ ok: false, code: "free_model_unavailable" });
   });
 });

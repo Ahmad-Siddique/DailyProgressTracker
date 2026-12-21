@@ -217,7 +217,7 @@ X-Title: Dayboard
 
 No other headers. `X-OpenRouter-Metadata` is not sent. The key never appears in the browser bundle, in Dayboard's JSON responses, or in logs.
 
-The body has only these keys: `model`, `messages`, `max_tokens`, `temperature`, `stream`, `provider`.
+The body has only these keys: `model`, `messages`, `max_tokens`, `temperature`, `stream`, `reasoning`, `provider`.
 
 ```json
 {
@@ -225,6 +225,9 @@ The body has only these keys: `model`, `messages`, `max_tokens`, `temperature`, 
   "temperature": 0.3,
   "max_tokens": 4096,
   "stream": true,
+  "reasoning": {
+    "effort": "minimal"
+  },
   "provider": {
     "allow_fallbacks": true,
     "data_collection": "deny"
@@ -235,7 +238,7 @@ The body has only these keys: `model`, `messages`, `max_tokens`, `temperature`, 
 }
 ```
 
-When `OPENROUTER_REQUIRE_ZDR=true`, `provider` also contains `"zdr": true`. When it is not true, the `zdr` key is absent. The body does not send `reasoning`. With `reasoning: { "enabled": false }`, the `openrouter/free` router picks reasoning-only free endpoints, and those endpoints reject the request with a 429. When `reasoning` is omitted, the router picks a free endpoint that accepts the request, and reasoning text in the stream is ignored.
+When `OPENROUTER_REQUIRE_ZDR=true`, `provider` also contains `"zdr": true`. When it is not true, the `zdr` key is absent. The body sends `reasoning: { "effort": "minimal" }`. The free router's reasoning routes otherwise spend 400 to 1300 tokens thinking before the first visible text, which pushes the reply to 20 to 100 seconds. With `minimal` effort the first visible text usually arrives in 5 to 25 seconds. Do not send `reasoning: { "enabled": false }` or `effort: "none"`; those requests returned 429 from the free router. Reasoning text in the stream is ignored.
 
 The body does not contain `tools`, `tool_choice`, `plugins`, `models`, `route`, `user`, `prompt`, `debug`, `response_format`, or `prediction`.
 
@@ -450,15 +453,15 @@ Current goal plus current month plus task summary plus finance is the union: `go
 
 `OPENROUTER_FREE_MODELS` is a comma-separated list of exact model ids. An id is qualified only when `GET https://openrouter.ai/api/v1/models` returns that exact id and its live `pricing.prompt` and `pricing.completion` are `"0"`, with `pricing.request` absent or `"0"` (`openrouter/free` omits it). The server caches a successful list for six hours. If the list cannot be fetched and the cache is empty, chat returns `misconfigured` and does not call the completions endpoint.
 
-Attempt order is the allowlist order, skipping ids that are not qualified. Only configured ids are tried; the server does not append other free models. It never sends a paid id. At most two allowlisted ids are attempted, with at most four attempts in total, before any text is streamed. If an attempt has sent no visible text 8 seconds after it started, the next attempt starts in parallel. The first attempt that streams visible text becomes the reply and the other attempts are aborted. When an attempt ends with no visible text, the same id is tried again at once, because the `openrouter/free` router picks a route for each request. A router 429 or privacy 404 excludes that id for the rest of the turn.
+Attempt order is the allowlist order, skipping ids that are not qualified. Only configured ids are tried; the server does not append other free models. It never sends a paid id. At most two allowlisted ids are attempted, with at most six attempts in total, before any text is streamed. If no attempt has sent visible text 8 seconds after the most recent attempt started, another attempt starts in parallel. The first attempt that streams visible text becomes the reply and the other attempts are aborted. When an attempt ends with no visible text, the next attempt starts at once, including after a 429 or privacy 404, because the `openrouter/free` router picks a free backend for each request. The id with the fewest tries so far goes next, so a throttled id falls behind another configured id.
 
 Before any assistant text is forwarded to the browser, a failed attempt may try the next qualified id. The privacy object stays as specified, including `zdr: true` when it is required. The server does not drop `data_collection: "deny"`. `allow_fallbacks: true` lets OpenRouter choose another endpoint for the selected free model when one endpoint is throttled; the data policy still filters those endpoints, and no paid model becomes a candidate.
 
-An attempt is a failure before stream when the completions call returns 402, 404, 408, 502, or 503, the HTTP status is 200 and the stream ends before any non-empty `delta.content` was forwarded, or no non-empty `delta.content` arrived within 120 seconds. The free router's reasoning route often sends its first visible text after 10 to 90 seconds, so a reasoning stream gets up to 120 seconds while other attempts may run in parallel. A reasoning-only stream is cut at 120 seconds even while reasoning text is still streaming. OpenRouter 429 tries the next qualified id under that same before-stream rule. If every remaining id returns 429, the client receives `provider_rate_limited`.
+An attempt is a failure before stream when the completions call returns 402, 404, 408, 429, 502, or 503, the HTTP status is 200 and the stream ends before any non-empty `delta.content` was forwarded, or no non-empty `delta.content` arrived within 150 seconds. The free router's reasoning routes can still take longer than 25 seconds to send their first visible text, so an attempt gets up to 150 seconds while other attempts may run in parallel. A reasoning-only stream is cut at 150 seconds even while reasoning text is still streaming. A completions 429, including one from an upstream free model that is rate-limited, ends that attempt and the next attempt starts at once under that same before-stream rule. If every attempt returns 429, the client receives `provider_rate_limited`.
 
 After any non-empty assistant delta has been forwarded, the server does not start another model and does not replay the prompt. The browser keeps the partial text.
 
-If the qualified list is empty because every configured id is missing or priced above zero, the code is `free_model_unavailable`. If every attempt failed with a privacy 404 ("no allowed providers") or with `zdr` required and no endpoint, the code is `no_qualifying_route`. If the failures mix 402 or not-free with other errors, the code is `free_model_unavailable`.
+If the qualified list is empty because every configured id is missing or priced above zero, the code is `free_model_unavailable`. If every attempt failed with 429, the code is `provider_rate_limited`. If every attempt failed with a privacy 404 ("no allowed providers") or with `zdr` required and no endpoint, the code is `no_qualifying_route`. If the failures mix 429, 402, not-free, timeouts, or other errors, the code is `free_model_unavailable`.
 
 The client shows static copy. It does not show the upstream body, because that body can echo the prompt.
 
@@ -470,7 +473,7 @@ The client shows static copy. It does not show the upstream body, because that b
 | `rate_limited` | "Hourly AI limit reached." This is Dayboard's limiter. OpenRouter was not called. |
 | `busy` | "A reply is already streaming." |
 | `provider_rate_limited` | "The free model provider is busy. Dayboard did not try a paid model." |
-| `timeout` | "The model timed out." Headers time out after 30 seconds. First visible content times out after 120 seconds. An attempt with no visible text at 120 seconds is stopped; another attempt may already be running. Idle timeout between content chunks is 60 seconds. Output is capped at 4096 tokens. Reasoning models count hidden reasoning against this cap, so it leaves room for visible text. |
+| `timeout` | "The model timed out." Headers time out after 30 seconds. First visible content times out after 150 seconds. An attempt with no visible text at 150 seconds is stopped; another attempt may already be running. Idle timeout between content chunks is 60 seconds. Output is capped at 4096 tokens. Reasoning models count hidden reasoning against this cap, so it leaves room for visible text. |
 | `disconnected` | "The reply stopped." Partial text remains. |
 | `unauthenticated` | "Sign in again." |
 | `scope_narrowed` | The narrow dialog. OpenRouter was not called. |
@@ -479,7 +482,7 @@ The client shows static copy. It does not show the upstream body, because that b
 
 Retry is explicit. It sends a new request with the same scope and the same new user message. It does not continue a partial upstream stream. Offline never reaches this ladder: the client does not call, and the draft stays in the field.
 
-Logs for a chat attempt are timestamp, route, HTTP status, error class, model id, latency, and whether any delta was forwarded. They omit the prompt, the context, streamed text, the owner email, and the Authorization header.
+Logs for a chat attempt are one server line per attempt (`[ai] attempt ...`) with the configured model id, the route model that answered when known, the outcome (`text`, an HTTP status such as `http_429`, a timeout, or an empty stream), and latency, plus one line when the turn ends with its code or model id and attempt count. They omit the prompt, the context, streamed text, the owner email, and the Authorization header.
 
 Dayboard's stream to the browser is `text/event-stream` with `meta` (resolved scope, asOf, truncated, recordRefs, model id), `delta` (`text`), `error` (`code`), and `done`. `meta.model` is the id that produced the stream, chosen by the server.
 
