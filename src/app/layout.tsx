@@ -1,18 +1,23 @@
 import type { Metadata, Viewport } from "next";
-import { DM_Sans, Sora } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { QueryProvider } from "@/components/providers/query-provider";
 
-const dmSans = DM_Sans({
-  subsets: ["latin"],
+// Self-hosted latin variable fonts, loaded through next/font/local. A build
+// must not depend on a live Google Fonts fetch: Vercel builds failed in
+// next/font/google when that fetch returned an error page.
+const dmSans = localFont({
+  src: "./fonts/dm-sans-latin-var.woff2",
   variable: "--font-sans",
-  weight: ["400", "500", "600", "700"],
+  weight: "100 1000",
+  display: "swap",
 });
-const sora = Sora({
-  subsets: ["latin"],
+const sora = localFont({
+  src: "./fonts/sora-latin-var.woff2",
   variable: "--font-display",
-  weight: ["500", "600", "700"],
+  weight: "100 800",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
