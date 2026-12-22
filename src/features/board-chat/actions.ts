@@ -1,15 +1,39 @@
 import type { TaskStatus } from "@/features/board/selectors";
+import type { BoardColor, BoardKind } from "@/features/board/boards-api";
+import type { GoalItemStatus } from "@/features/goals/selectors";
+import {
+  GOAL_TYPE_ORDER,
+  parseMajorToMinor,
+  type GoalCadence,
+  type GoalPriority,
+  type GoalType,
+} from "@/features/goals/types";
 import {
   BOARD_CHAT_ACTION_TYPES,
   type BoardChatAction,
+  type NewTaskFields,
+  type RefAliases,
 } from "./types";
 
 export const MAX_ACTIONS_PER_REPLY = 20;
 export const MAX_TASK_TITLE = 200;
 export const MAX_TASK_NOTES = 2000;
+export const MAX_BOARD_NAME = 40;
+export const MAX_BOARD_EMOJI = 8;
+export const MAX_BOARD_TASKS = 20;
+export const MAX_GOAL_TITLE = 200;
+export const MAX_GOAL_NOTES = 2000;
+export const MAX_GOAL_CATEGORY = 60;
+export const MAX_GOAL_UNIT = 40;
+export const MAX_GOAL_ITEMS = 30;
+const MAX_AMOUNT_MAJOR = 1_000_000_000_000;
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const BOARD_REF_RE = /^b\d{1,3}$/;
+const TASK_REF_RE = /^t\d{1,3}$/;
+const GOAL_REF_RE = /^g\d{1,3}$/;
+const ITEM_REF_RE = /^i\d{1,3}_\d{1,3}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const TIME_RE = /^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$/;
@@ -19,8 +43,28 @@ const STATUSES: readonly TaskStatus[] = [
   "in_progress",
   "done",
 ];
+const GOAL_ITEM_STATUSES: readonly GoalItemStatus[] = [
+  "not_started",
+  "in_progress",
+  "practicing",
+  "done",
+];
+const GOAL_PRIORITIES: readonly GoalPriority[] = ["low", "normal", "high"];
+const GOAL_CADENCES: readonly GoalCadence[] = ["daily", "weekly", "monthly"];
+const BOARD_COLORS: readonly BoardColor[] = [
+  "slate",
+  "blue",
+  "violet",
+  "amber",
+  "rose",
+  "emerald",
+  "teal",
+];
+const BOARD_KINDS: readonly BoardKind[] = ["daily", "monthly"];
 const ACTION_TAGS = new Set(["action", "actions"]);
 const ACTION_TYPE_SET = new Set<string>(BOARD_CHAT_ACTION_TYPES);
+
+const EMPTY_ALIASES: RefAliases = { boards: {}, tasks: {}, goals: {}, items: {} };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -28,6 +72,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_RE.test(value);
+}
+
+type RefKind = keyof RefAliases;
+
+function isAlias(value: string, kind: RefKind): boolean {
+  if (kind === "boards") return BOARD_REF_RE.test(value);
+  if (kind === "tasks") return TASK_REF_RE.test(value);
+  if (kind === "goals") return GOAL_REF_RE.test(value);
+  return ITEM_REF_RE.test(value);
+}
+
+/** Accepts a real UUID, or a short context ref id such as b1 or t12. */
+function isRef(value: unknown, kind: RefKind, allowAliases: boolean): value is string {
+  if (typeof value !== "string") return false;
+  if (UUID_RE.test(value)) return true;
+  return allowAliases && isAlias(value, kind);
 }
 
 function isValidDate(value: string): boolean {
@@ -61,6 +121,21 @@ function parseTitle(value: unknown): string | null {
   return title;
 }
 
+function parseBoardName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const name = value.trim().replace(/\s+/g, " ");
+  if (!name || name.length > MAX_BOARD_NAME) return null;
+  return name;
+}
+
+function parseEmoji(value: unknown): string | undefined | null {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") return null;
+  const emoji = value.trim();
+  if (!emoji || emoji.length > MAX_BOARD_EMOJI) return null;
+  return emoji;
+}
+
 function parseNotes(value: unknown): string | null | undefined {
   if (value === undefined) return undefined;
   if (value === null) return null;
@@ -68,6 +143,24 @@ function parseNotes(value: unknown): string | null | undefined {
   const notes = value.trim();
   if (notes.length > MAX_TASK_NOTES) return undefined;
   return notes ? notes : null;
+}
+
+function parseCategoryLabel(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") return undefined;
+  const label = value.trim().replace(/\s+/g, " ");
+  if (label.length > MAX_GOAL_CATEGORY) return undefined;
+  return label ? label : null;
+}
+
+function parseUnit(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") return undefined;
+  const unit = value.trim();
+  if (unit.length > MAX_GOAL_UNIT) return undefined;
+  return unit ? unit : null;
 }
 
 type OptionalMonth = { ok: true; value: string | null | undefined } | { ok: false };
@@ -110,74 +203,124 @@ function parseStatus(value: unknown): TaskStatus | undefined | null {
     : null;
 }
 
+function parseGoalItemStatus(
+  value: unknown,
+): GoalItemStatus | undefined | null {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") return null;
+  return (GOAL_ITEM_STATUSES as readonly string[]).includes(value)
+    ? (value as GoalItemStatus)
+    : null;
+}
+
+function parseDays(value: unknown): number[] | undefined | null {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.length > 7) return null;
+  const days: number[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "number" || !Number.isInteger(entry) || entry < 1 || entry > 7) {
+      return null;
+    }
+    if (!days.includes(entry)) days.push(entry);
+  }
+  return days.sort((a, b) => a - b);
+}
+
+/** Converts a major-unit amount (120000 or "120000.50") into minor units. */
+function parseAmountMinor(value: unknown): bigint | null {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value < 0 || value > MAX_AMOUNT_MAJOR) return null;
+    return parseMajorToMinor(value.toFixed(2));
+  }
+  if (typeof value === "string") {
+    const cleaned = value.replace(/,/g, "").trim();
+    if (!/^\d+(\.\d{0,2})?$/.test(cleaned)) return null;
+    const major = Number(cleaned);
+    if (!Number.isFinite(major) || major > MAX_AMOUNT_MAJOR) return null;
+    return parseMajorToMinor(cleaned);
+  }
+  return null;
+}
+
 type SingleParse =
   | { ok: true; action: BoardChatAction }
   | { ok: false };
+
+type TaskFieldsParse = { ok: true; fields: NewTaskFields } | { ok: false };
+
+function parseTaskFields(raw: Record<string, unknown>): TaskFieldsParse {
+  const title = parseTitle(raw.title);
+  if (!title) return { ok: false };
+
+  const notes = parseNotes(raw.notes);
+  if (raw.notes !== undefined && notes === undefined) return { ok: false };
+  const month = parseMonth(raw.month);
+  if (!month.ok) return { ok: false };
+  const localDate = parseLocalDate(raw.localDate);
+  if (!localDate.ok) return { ok: false };
+  const startTime = parseTime(raw.startTime);
+  if (!startTime.ok) return { ok: false };
+  const endTime = parseTime(raw.endTime);
+  if (!endTime.ok) return { ok: false };
+
+  let status: TaskStatus | undefined;
+  if (raw.status !== undefined && raw.status !== null) {
+    const parsed = parseStatus(raw.status);
+    if (!parsed) return { ok: false };
+    if (parsed) status = parsed;
+  }
+
+  let mandatory: boolean | undefined;
+  if (raw.mandatory !== undefined) {
+    if (typeof raw.mandatory !== "boolean") return { ok: false };
+    mandatory = raw.mandatory;
+  }
+
+  return {
+    ok: true,
+    fields: {
+      title,
+      ...(notes !== undefined ? { notes } : {}),
+      ...(month.value !== undefined ? { month: month.value } : {}),
+      ...(localDate.value !== undefined ? { localDate: localDate.value } : {}),
+      ...(startTime.value !== undefined ? { startTime: startTime.value } : {}),
+      ...(endTime.value !== undefined ? { endTime: endTime.value } : {}),
+      ...(status !== undefined ? { status } : {}),
+      ...(mandatory !== undefined ? { mandatory } : {}),
+    },
+  };
+}
 
 /**
  * Checks one model-proposed action strictly. Unknown fields are ignored, so
  * the model can never set owner ids, positions, versions or goal links.
  */
-export function parseBoardChatAction(raw: unknown): SingleParse {
+export function parseBoardChatAction(
+  raw: unknown,
+  opts: { allowAliases?: boolean } = {},
+): SingleParse {
   if (!isRecord(raw)) return { ok: false };
   const type = raw.type;
   if (typeof type !== "string" || !ACTION_TYPE_SET.has(type)) {
     return { ok: false };
   }
+  const allowAliases = opts.allowAliases !== false;
 
   if (type === "create_task") {
-    const title = parseTitle(raw.title);
-    if (!title) return { ok: false };
+    const fields = parseTaskFields(raw);
+    if (!fields.ok) return { ok: false };
 
     let boardId: string | null = null;
     if (raw.boardId !== undefined && raw.boardId !== null && raw.boardId !== "") {
-      if (!isUuid(raw.boardId)) return { ok: false };
+      if (!isRef(raw.boardId, "boards", allowAliases)) return { ok: false };
       boardId = raw.boardId;
     }
 
-    const notes = parseNotes(raw.notes);
-    if (raw.notes !== undefined && notes === undefined) return { ok: false };
-    const month = parseMonth(raw.month);
-    if (!month.ok) return { ok: false };
-    const localDate = parseLocalDate(raw.localDate);
-    if (!localDate.ok) return { ok: false };
-    const startTime = parseTime(raw.startTime);
-    if (!startTime.ok) return { ok: false };
-    const endTime = parseTime(raw.endTime);
-    if (!endTime.ok) return { ok: false };
-
-    let status: TaskStatus | undefined;
-    if (raw.status !== undefined && raw.status !== null) {
-      const parsed = parseStatus(raw.status);
-      if (!parsed) return { ok: false };
-      if (parsed) status = parsed;
-    }
-
-    let mandatory: boolean | undefined;
-    if (raw.mandatory !== undefined) {
-      if (typeof raw.mandatory !== "boolean") return { ok: false };
-      mandatory = raw.mandatory;
-    }
-
-    return {
-      ok: true,
-      action: {
-        type: "create_task",
-        boardId,
-        title,
-        ...(notes !== undefined ? { notes } : {}),
-        ...(month.value !== undefined ? { month: month.value } : {}),
-        ...(localDate.value !== undefined ? { localDate: localDate.value } : {}),
-        ...(startTime.value !== undefined ? { startTime: startTime.value } : {}),
-        ...(endTime.value !== undefined ? { endTime: endTime.value } : {}),
-        ...(status !== undefined ? { status } : {}),
-        ...(mandatory !== undefined ? { mandatory } : {}),
-      },
-    };
+    return { ok: true, action: { type: "create_task", boardId, ...fields.fields } };
   }
 
   if (type === "update_task") {
-    if (!isUuid(raw.taskId)) return { ok: false };
+    if (!isRef(raw.taskId, "tasks", allowAliases)) return { ok: false };
     const action: BoardChatAction = {
       type: "update_task",
       taskId: raw.taskId,
@@ -230,7 +373,7 @@ export function parseBoardChatAction(raw: unknown): SingleParse {
   }
 
   if (type === "move_task") {
-    if (!isUuid(raw.taskId)) return { ok: false };
+    if (!isRef(raw.taskId, "tasks", allowAliases)) return { ok: false };
     const action: BoardChatAction = { type: "move_task", taskId: raw.taskId };
     let hasField = false;
     if (raw.status !== undefined && raw.status !== null) {
@@ -242,7 +385,7 @@ export function parseBoardChatAction(raw: unknown): SingleParse {
       }
     }
     if (raw.boardId !== undefined && raw.boardId !== null && raw.boardId !== "") {
-      if (!isUuid(raw.boardId)) return { ok: false };
+      if (!isRef(raw.boardId, "boards", allowAliases)) return { ok: false };
       action.boardId = raw.boardId;
       hasField = true;
     }
@@ -250,16 +393,396 @@ export function parseBoardChatAction(raw: unknown): SingleParse {
     return { ok: true, action };
   }
 
-  // delete_task
-  if (!isUuid(raw.taskId)) return { ok: false };
-  const action: BoardChatAction = { type: "delete_task", taskId: raw.taskId };
+  if (type === "delete_task") {
+    if (!isRef(raw.taskId, "tasks", allowAliases)) return { ok: false };
+    const action: BoardChatAction = { type: "delete_task", taskId: raw.taskId };
+    if (typeof raw.title === "string" && raw.title.trim()) {
+      action.title = raw.title.trim().slice(0, MAX_TASK_TITLE);
+    }
+    return { ok: true, action };
+  }
+
+  if (type === "create_board") {
+    const name = parseBoardName(raw.name);
+    if (!name) return { ok: false };
+
+    let kind: BoardKind = "daily";
+    if (raw.kind !== undefined && raw.kind !== null && raw.kind !== "") {
+      if (typeof raw.kind !== "string" || !(BOARD_KINDS as readonly string[]).includes(raw.kind)) {
+        return { ok: false };
+      }
+      kind = raw.kind as BoardKind;
+    }
+
+    const emoji = parseEmoji(raw.emoji);
+    if (emoji === null) return { ok: false };
+
+    let color: BoardColor | undefined;
+    if (raw.color !== undefined && raw.color !== null && raw.color !== "") {
+      if (typeof raw.color !== "string" || !(BOARD_COLORS as readonly string[]).includes(raw.color)) {
+        return { ok: false };
+      }
+      color = raw.color as BoardColor;
+    }
+
+    const days = parseDays(raw.days);
+    if (days === null) return { ok: false };
+
+    let followsDay: boolean | undefined;
+    if (raw.followsDay !== undefined) {
+      if (typeof raw.followsDay !== "boolean") return { ok: false };
+      followsDay = raw.followsDay;
+    }
+
+    let tasks: NewTaskFields[] | undefined;
+    if (raw.tasks !== undefined && raw.tasks !== null) {
+      if (!Array.isArray(raw.tasks) || raw.tasks.length > MAX_BOARD_TASKS) {
+        return { ok: false };
+      }
+      tasks = [];
+      for (const entry of raw.tasks) {
+        if (!isRecord(entry)) return { ok: false };
+        const parsed = parseTaskFields(entry);
+        if (!parsed.ok) return { ok: false };
+        tasks.push(parsed.fields);
+      }
+    }
+
+    const action: Extract<BoardChatAction, { type: "create_board" }> = {
+      type: "create_board",
+      name,
+      kind,
+      ...(emoji !== undefined ? { emoji } : {}),
+      ...(color !== undefined ? { color } : {}),
+      ...(days !== undefined ? { days } : {}),
+      ...(followsDay !== undefined ? { followsDay } : {}),
+      ...(tasks !== undefined ? { tasks } : {}),
+    };
+    return { ok: true, action };
+  }
+
+  if (type === "update_board") {
+    if (!isRef(raw.boardId, "boards", allowAliases)) return { ok: false };
+    const action: Extract<BoardChatAction, { type: "update_board" }> = {
+      type: "update_board",
+      boardId: raw.boardId,
+    };
+    let hasField = false;
+    if (raw.name !== undefined) {
+      const name = parseBoardName(raw.name);
+      if (!name) return { ok: false };
+      action.name = name;
+      hasField = true;
+    }
+    if (raw.emoji !== undefined) {
+      const emoji = parseEmoji(raw.emoji);
+      if (!emoji) return { ok: false };
+      action.emoji = emoji;
+      hasField = true;
+    }
+    if (raw.color !== undefined) {
+      if (typeof raw.color !== "string" || !(BOARD_COLORS as readonly string[]).includes(raw.color)) {
+        return { ok: false };
+      }
+      action.color = raw.color as BoardColor;
+      hasField = true;
+    }
+    if (raw.days !== undefined) {
+      const days = parseDays(raw.days);
+      if (!days) return { ok: false };
+      action.days = days;
+      hasField = true;
+    }
+    if (raw.followsDay !== undefined) {
+      if (typeof raw.followsDay !== "boolean") return { ok: false };
+      action.followsDay = raw.followsDay;
+      hasField = true;
+    }
+    if (!hasField) return { ok: false };
+    return { ok: true, action };
+  }
+
+  if (type === "create_goal") {
+    const title = parseTitle(raw.title);
+    if (!title) return { ok: false };
+
+    let goalType: GoalType = "project";
+    if (raw.goalType !== undefined && raw.goalType !== null && raw.goalType !== "") {
+      if (typeof raw.goalType !== "string" || !(GOAL_TYPE_ORDER as string[]).includes(raw.goalType)) {
+        return { ok: false };
+      }
+      goalType = raw.goalType as GoalType;
+    }
+
+    const notes = parseNotes(raw.notes);
+    if (raw.notes !== undefined && notes === undefined) return { ok: false };
+    const deadlineDate = parseLocalDate(raw.deadlineDate);
+    if (!deadlineDate.ok) return { ok: false };
+    const startDate = parseLocalDate(raw.startDate);
+    if (!startDate.ok) return { ok: false };
+
+    let priority: GoalPriority | undefined;
+    if (raw.priority !== undefined && raw.priority !== null && raw.priority !== "") {
+      if (typeof raw.priority !== "string" || !(GOAL_PRIORITIES as readonly string[]).includes(raw.priority)) {
+        return { ok: false };
+      }
+      priority = raw.priority as GoalPriority;
+    }
+
+    const categoryLabel = parseCategoryLabel(raw.categoryLabel);
+    if (raw.categoryLabel !== undefined && raw.categoryLabel !== null && raw.categoryLabel !== "" && categoryLabel === undefined) {
+      return { ok: false };
+    }
+
+    let currency: "PKR" | "USD" | undefined;
+    if (raw.currency !== undefined && raw.currency !== null && raw.currency !== "") {
+      if (raw.currency !== "PKR" && raw.currency !== "USD") return { ok: false };
+      currency = raw.currency;
+    }
+
+    let targetMinor: string | undefined;
+    if (raw.targetAmount !== undefined && raw.targetAmount !== null && raw.targetAmount !== "") {
+      const minor = parseAmountMinor(raw.targetAmount);
+      if (minor === null || minor <= 0n) return { ok: false };
+      targetMinor = minor.toString();
+    }
+
+    let openingMinor: string | undefined;
+    if (raw.openingAmount !== undefined && raw.openingAmount !== null && raw.openingAmount !== "") {
+      const minor = parseAmountMinor(raw.openingAmount);
+      if (minor === null) return { ok: false };
+      openingMinor = minor.toString();
+    }
+
+    let cadence: GoalCadence | undefined;
+    if (raw.cadence !== undefined && raw.cadence !== null && raw.cadence !== "") {
+      if (typeof raw.cadence !== "string" || !(GOAL_CADENCES as readonly string[]).includes(raw.cadence)) {
+        return { ok: false };
+      }
+      cadence = raw.cadence as GoalCadence;
+    }
+
+    let targetValue: number | undefined | null;
+    if (raw.targetValue === null) {
+      targetValue = null;
+    } else if (raw.targetValue !== undefined && raw.targetValue !== "") {
+      const numeric =
+        typeof raw.targetValue === "number"
+          ? raw.targetValue
+          : typeof raw.targetValue === "string"
+            ? Number(raw.targetValue.trim())
+            : Number.NaN;
+      if (!Number.isFinite(numeric) || numeric < 0 || numeric > MAX_AMOUNT_MAJOR) {
+        return { ok: false };
+      }
+      targetValue = numeric;
+    }
+
+    const unit = parseUnit(raw.unit);
+    if (raw.unit !== undefined && raw.unit !== null && raw.unit !== "" && unit === undefined) {
+      return { ok: false };
+    }
+
+    let items: string[] | undefined;
+    if (raw.items !== undefined && raw.items !== null) {
+      if (!Array.isArray(raw.items) || raw.items.length > MAX_GOAL_ITEMS) {
+        return { ok: false };
+      }
+      items = [];
+      for (const entry of raw.items) {
+        const itemTitle = parseTitle(entry);
+        if (!itemTitle) return { ok: false };
+        items.push(itemTitle);
+      }
+    }
+
+    return {
+      ok: true,
+      action: {
+        type: "create_goal",
+        title,
+        goalType,
+        ...(notes !== undefined ? { notes } : {}),
+        ...(deadlineDate.value !== undefined ? { deadlineDate: deadlineDate.value } : {}),
+        ...(startDate.value !== undefined ? { startDate: startDate.value } : {}),
+        ...(priority !== undefined ? { priority } : {}),
+        ...(categoryLabel ? { categoryLabel } : {}),
+        ...(currency !== undefined ? { currency } : {}),
+        ...(targetMinor !== undefined ? { targetMinor } : {}),
+        ...(openingMinor !== undefined ? { openingMinor } : {}),
+        ...(cadence !== undefined ? { cadence } : {}),
+        ...(targetValue !== undefined ? { targetValue } : {}),
+        ...(unit !== undefined ? { unit } : {}),
+        ...(items !== undefined ? { items } : {}),
+      },
+    };
+  }
+
+  if (type === "update_goal") {
+    if (!isRef(raw.goalId, "goals", allowAliases)) return { ok: false };
+    const action: Extract<BoardChatAction, { type: "update_goal" }> = {
+      type: "update_goal",
+      goalId: raw.goalId,
+    };
+    let hasField = false;
+    if (raw.title !== undefined) {
+      const title = parseTitle(raw.title);
+      if (!title) return { ok: false };
+      action.title = title;
+      hasField = true;
+    }
+    if (raw.notes !== undefined) {
+      const notes = parseNotes(raw.notes);
+      if (notes === undefined) return { ok: false };
+      action.notes = notes;
+      hasField = true;
+    }
+    if (raw.deadlineDate !== undefined) {
+      const deadlineDate = parseLocalDate(raw.deadlineDate);
+      if (!deadlineDate.ok) return { ok: false };
+      action.deadlineDate = deadlineDate.value ?? null;
+      hasField = true;
+    }
+    if (raw.priority !== undefined) {
+      if (raw.priority === null || raw.priority === "") {
+        action.priority = null;
+      } else if (
+        typeof raw.priority === "string" &&
+        (GOAL_PRIORITIES as readonly string[]).includes(raw.priority)
+      ) {
+        action.priority = raw.priority as GoalPriority;
+      } else {
+        return { ok: false };
+      }
+      hasField = true;
+    }
+    if (raw.categoryLabel !== undefined) {
+      const label = parseCategoryLabel(raw.categoryLabel);
+      if (label === undefined) return { ok: false };
+      action.categoryLabel = label;
+      hasField = true;
+    }
+    if (!hasField) return { ok: false };
+    return { ok: true, action };
+  }
+
+  if (type === "add_goal_item") {
+    if (!isRef(raw.goalId, "goals", allowAliases)) return { ok: false };
+    const title = parseTitle(raw.title);
+    if (!title) return { ok: false };
+    return {
+      ok: true,
+      action: { type: "add_goal_item", goalId: raw.goalId, title },
+    };
+  }
+
+  if (type === "update_goal_item") {
+    if (!isRef(raw.itemId, "items", allowAliases)) return { ok: false };
+    const action: Extract<BoardChatAction, { type: "update_goal_item" }> = {
+      type: "update_goal_item",
+      itemId: raw.itemId,
+    };
+    let hasField = false;
+    if (raw.title !== undefined) {
+      const title = parseTitle(raw.title);
+      if (!title) return { ok: false };
+      action.title = title;
+      hasField = true;
+    }
+    if (raw.status !== undefined && raw.status !== null) {
+      const status = parseGoalItemStatus(raw.status);
+      if (!status) return { ok: false };
+      action.status = status;
+      hasField = true;
+    }
+    if (!hasField) return { ok: false };
+    return { ok: true, action };
+  }
+
+  if (type === "delete_goal") {
+    if (!isRef(raw.goalId, "goals", allowAliases)) return { ok: false };
+    const action: Extract<BoardChatAction, { type: "delete_goal" }> = {
+      type: "delete_goal",
+      goalId: raw.goalId,
+    };
+    if (typeof raw.title === "string" && raw.title.trim()) {
+      action.title = raw.title.trim().slice(0, MAX_GOAL_TITLE);
+    }
+    return { ok: true, action };
+  }
+
+  // delete_goal_item
+  if (!isRef(raw.itemId, "items", allowAliases)) return { ok: false };
+  const action: Extract<BoardChatAction, { type: "delete_goal_item" }> = {
+    type: "delete_goal_item",
+    itemId: raw.itemId,
+  };
   if (typeof raw.title === "string" && raw.title.trim()) {
-    action.title = raw.title.trim().slice(0, MAX_TASK_TITLE);
+    action.title = raw.title.trim().slice(0, MAX_GOAL_TITLE);
   }
   return { ok: true, action };
 }
 
-export function parseActionList(entries: unknown[]): {
+function resolveRef(
+  value: string,
+  kind: RefKind,
+  aliases: RefAliases,
+): string | null {
+  if (UUID_RE.test(value)) return value;
+  return aliases[kind][value] ?? null;
+}
+
+/**
+ * Replaces short ref ids (b1, t2, g1, i1_2) with the owner's real UUIDs.
+ * Returns null when an alias is not part of this request's context, which
+ * also guarantees no foreign row can be addressed.
+ */
+export function resolveActionRefs(
+  action: BoardChatAction,
+  aliases: RefAliases,
+): BoardChatAction | null {
+  if (action.type === "create_task") {
+    if (action.boardId === null) return action;
+    const boardId = resolveRef(action.boardId, "boards", aliases);
+    return boardId ? { ...action, boardId } : null;
+  }
+  if (action.type === "update_task" || action.type === "delete_task") {
+    const taskId = resolveRef(action.taskId, "tasks", aliases);
+    return taskId ? { ...action, taskId } : null;
+  }
+  if (action.type === "move_task") {
+    const taskId = resolveRef(action.taskId, "tasks", aliases);
+    if (!taskId) return null;
+    if (action.boardId === undefined) return { ...action, taskId };
+    const boardId = resolveRef(action.boardId, "boards", aliases);
+    return boardId ? { ...action, taskId, boardId } : null;
+  }
+  if (action.type === "update_board") {
+    const boardId = resolveRef(action.boardId, "boards", aliases);
+    return boardId ? { ...action, boardId } : null;
+  }
+  if (
+    action.type === "update_goal" ||
+    action.type === "add_goal_item" ||
+    action.type === "delete_goal"
+  ) {
+    const goalId = resolveRef(action.goalId, "goals", aliases);
+    return goalId ? { ...action, goalId } : null;
+  }
+  if (
+    action.type === "update_goal_item" ||
+    action.type === "delete_goal_item"
+  ) {
+    const itemId = resolveRef(action.itemId, "items", aliases);
+    return itemId ? { ...action, itemId } : null;
+  }
+  return action;
+}
+
+export function parseActionList(
+  entries: unknown[],
+  aliases: RefAliases = EMPTY_ALIASES,
+): {
   actions: BoardChatAction[];
   rejected: number;
 } {
@@ -271,8 +794,16 @@ export function parseActionList(entries: unknown[]): {
       continue;
     }
     const parsed = parseBoardChatAction(entry);
-    if (parsed.ok) actions.push(parsed.action);
-    else rejected += 1;
+    if (!parsed.ok) {
+      rejected += 1;
+      continue;
+    }
+    const resolved = resolveActionRefs(parsed.action, aliases);
+    if (!resolved) {
+      rejected += 1;
+      continue;
+    }
+    actions.push(resolved);
   }
   return { actions, rejected };
 }
@@ -438,7 +969,8 @@ export type ResolveParse =
 /** Body of `{ kind: "resolve", action, boardId? }` after a chip or confirm click. */
 export function parseResolveBody(raw: unknown): ResolveParse {
   if (!isRecord(raw)) return { ok: false };
-  const parsed = parseBoardChatAction(raw.action);
+  // Cards already hold resolved UUIDs, so a resolve body never accepts aliases.
+  const parsed = parseBoardChatAction(raw.action, { allowAliases: false });
   if (!parsed.ok) return { ok: false };
   let boardId: string | null = null;
   if (raw.boardId !== undefined && raw.boardId !== null && raw.boardId !== "") {

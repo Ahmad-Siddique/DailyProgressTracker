@@ -11,7 +11,10 @@ import {
   parseResolveBody,
   visibleWhileStreaming,
 } from "@/features/board-chat/actions";
-import { loadBoardChatContext } from "@/features/board-chat/context";
+import {
+  buildRefAliases,
+  loadBoardChatContext,
+} from "@/features/board-chat/context";
 import {
   executeBoardChatActions,
   resolveBoardChatAction,
@@ -23,12 +26,24 @@ import { createClient } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 
 const MAX_MESSAGE_CHARS = 2000;
-const MAX_HISTORY_TURNS = 12;
-const MAX_HISTORY_CHARS = 4000;
+// History is part of the model prompt. Keep it short: prompts above about
+// 10,000 characters made the free route take 45 to 75 seconds to start.
+const MAX_HISTORY_TURNS = 8;
+// Assistant history keeps its action block: without it the free model copies
+// the plain-text pattern and answers a change request without a change.
+const MAX_HISTORY_CHARS = 700;
+const MAX_HISTORY_TOTAL_CHARS = 1400;
 
 function sse(data: unknown): string {
   return `data: ${JSON.stringify(data)}\n\n`;
 }
+
+// A reply that says it will make a change but sent no action block. The free
+// model does this now and then, so the route asks once more for the block.
+const PROMISED_CHANGE_RE =
+  /\b(?:i'?ll|i will|let me|i'?m going to|i am going to|i'?ve|i have|done)\b[^.!?\n]{0,80}\b(?:creat(?:e|ed)|add(?:ed)?|updat(?:e|ed)|renam(?:e|ed)|delet(?:e|ed)|remov(?:e|ed)|mov(?:e|ed)|mark(?:ed)?|set|chang(?:e|ed)|put|schedul(?:e|ed)|sav(?:e|ed)|mad(?:e)?)\b/i;
+const ACTION_RETRY_PROMPT =
+  "You promised a change above but sent no action block. If the owner asked for that change, reply with ONLY the fenced action block now. If no change was asked for, or a needed detail is missing, reply with exactly NONE.";
 
 function sseError(code: string, status: number): Response {
   return new Response(sse({ type: "error", code }), {
@@ -54,7 +69,16 @@ function parseHistory(raw: unknown): BoardChatHistoryTurn[] | null {
     if (!text) continue;
     turns.push({ role, content: text });
   }
-  return turns.slice(-MAX_HISTORY_TURNS);
+  const kept: BoardChatHistoryTurn[] = [];
+  let total = 0;
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    const turn = turns[i]!;
+    if (kept.length >= MAX_HISTORY_TURNS) break;
+    if (total + turn.content.length > MAX_HISTORY_TOTAL_CHARS) break;
+    kept.unshift(turn);
+    total += turn.content.length;
+  }
+  return kept;
 }
 
 export async function POST(req: Request) {
@@ -182,10 +206,49 @@ export async function POST(req: Request) {
           }
         }
 
+        let actionEntries = parsedReply.actionEntries;
+        let invalidActionBlock = parsedReply.invalidActionBlock;
+
+        // The model sometimes answers a change request with only "I'll do it"
+        // and no block. Ask once more for the block alone; its text is dropped
+        // and only a validated action runs.
+        if (
+          actionEntries.length === 0 &&
+          !invalidActionBlock &&
+          PROMISED_CHANGE_RE.test(finalVisible)
+        ) {
+          let retryReply = "";
+          const retry = await streamOpenRouterChat({
+            system: buildBoardChatSystemPrompt(loaded.document),
+            userMessages: [
+              ...history,
+              { role: "user", content: text },
+              { role: "assistant", content: rawReply },
+              { role: "user", content: ACTION_RETRY_PROMPT },
+            ],
+            onDelta: (delta) => {
+              retryReply += delta;
+            },
+            onModel: () => {},
+            signal: req.signal,
+          });
+          if (retry.ok) {
+            const repaired = parseReply(retryReply);
+            if (repaired.actionEntries.length > 0) {
+              actionEntries = repaired.actionEntries;
+              invalidActionBlock = repaired.invalidActionBlock;
+            }
+          }
+        }
+
         let rejected = 0;
-        if (parsedReply.actionEntries.length > 0) {
+        let historyBlock: string | null = null;
+        if (actionEntries.length > 0) {
+          // The model uses short ref ids (b1, t1, g1, i1_1). Map them back to
+          // the owner's UUIDs from this request's context before anything runs.
           const { actions, rejected: invalidCount } = parseActionList(
-            parsedReply.actionEntries,
+            actionEntries,
+            buildRefAliases(loaded.document),
           );
           rejected = invalidCount;
           if (actions.length > 0) {
@@ -198,8 +261,11 @@ export async function POST(req: Request) {
               enqueue({ type: "action", result: actionResult });
             }
           }
+          if (!invalidActionBlock && rejected === 0) {
+            historyBlock = `\`\`\`action\n${JSON.stringify(actionEntries)}\n\`\`\``;
+          }
         }
-        if (parsedReply.invalidActionBlock) {
+        if (invalidActionBlock) {
           enqueue({
             type: "notice",
             message: "I could not read the change block, so nothing was changed.",
@@ -216,7 +282,7 @@ export async function POST(req: Request) {
           });
         }
 
-        enqueue({ type: "done", model: result.modelId });
+        enqueue({ type: "done", model: result.modelId, actionBlock: historyBlock });
       } catch {
         enqueue({ type: "error", code: "disconnected" });
       } finally {

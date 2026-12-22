@@ -1436,8 +1436,12 @@ export function BoardView() {
         currentMonth={isMonthlyBoard ? monthValue : currentMonth}
         onSelectBoard={selectBoard}
         onTasksChanged={() => {
+          // The assistant also creates boards and goals, so refresh all of it.
           void queryClient.invalidateQueries({ queryKey: ["tasks"] });
           void queryClient.invalidateQueries({ queryKey: ["today"] });
+          void queryClient.invalidateQueries({ queryKey: BOARDS_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: ["goals-overview"] });
+          void queryClient.invalidateQueries({ queryKey: ["goal-detail"] });
         }}
       />
     </section>

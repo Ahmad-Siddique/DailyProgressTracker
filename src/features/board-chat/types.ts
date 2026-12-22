@@ -1,8 +1,14 @@
 import type { TaskStatus } from "@/features/board/selectors";
+import type { BoardColor, BoardKind } from "@/features/board/boards-api";
+import type { GoalItemStatus } from "@/features/goals/selectors";
+import type {
+  GoalCadence,
+  GoalPriority,
+  GoalType,
+} from "@/features/goals/types";
 
-export type CreateTaskAction = {
-  type: "create_task";
-  boardId: string | null;
+/** Fields shared by create_task and the tasks nested inside create_board. */
+export type NewTaskFields = {
   title: string;
   notes?: string | null;
   month?: string | null;
@@ -11,6 +17,11 @@ export type CreateTaskAction = {
   endTime?: string | null;
   status?: TaskStatus;
   mandatory?: boolean;
+};
+
+export type CreateTaskAction = NewTaskFields & {
+  type: "create_task";
+  boardId: string | null;
 };
 
 export type UpdateTaskAction = {
@@ -38,11 +49,96 @@ export type DeleteTaskAction = {
   title?: string;
 };
 
+export type CreateBoardAction = {
+  type: "create_board";
+  name: string;
+  kind: BoardKind;
+  emoji?: string;
+  color?: BoardColor;
+  days?: number[];
+  followsDay?: boolean;
+  /** Tasks to add to the new board. Their board is the board being created. */
+  tasks?: NewTaskFields[];
+};
+
+export type UpdateBoardAction = {
+  type: "update_board";
+  boardId: string;
+  name?: string;
+  emoji?: string;
+  color?: BoardColor;
+  days?: number[];
+  followsDay?: boolean;
+};
+
+export type CreateGoalAction = {
+  type: "create_goal";
+  title: string;
+  goalType: GoalType;
+  notes?: string | null;
+  deadlineDate?: string | null;
+  startDate?: string | null;
+  priority?: GoalPriority;
+  categoryLabel?: string;
+  currency?: "PKR" | "USD";
+  /** Decimal string of minor units (for example "12000000"). */
+  targetMinor?: string;
+  /** Decimal string of minor units. */
+  openingMinor?: string;
+  cadence?: GoalCadence;
+  targetValue?: number | null;
+  unit?: string | null;
+  items?: string[];
+};
+
+export type UpdateGoalAction = {
+  type: "update_goal";
+  goalId: string;
+  title?: string;
+  notes?: string | null;
+  deadlineDate?: string | null;
+  priority?: GoalPriority | null;
+  categoryLabel?: string | null;
+};
+
+export type AddGoalItemAction = {
+  type: "add_goal_item";
+  goalId: string;
+  title: string;
+};
+
+export type UpdateGoalItemAction = {
+  type: "update_goal_item";
+  itemId: string;
+  title?: string;
+  status?: GoalItemStatus;
+};
+
+export type DeleteGoalAction = {
+  type: "delete_goal";
+  goalId: string;
+  title?: string;
+};
+
+export type DeleteGoalItemAction = {
+  type: "delete_goal_item";
+  itemId: string;
+  title?: string;
+};
+
 export type BoardChatAction =
   | CreateTaskAction
   | UpdateTaskAction
   | MoveTaskAction
-  | DeleteTaskAction;
+  | DeleteTaskAction
+  | CreateBoardAction
+  | UpdateBoardAction
+  | CreateGoalAction
+  | UpdateGoalAction
+  | AddGoalItemAction
+  | UpdateGoalItemAction
+  | DeleteGoalAction
+  | DeleteGoalItemAction;
 
 export type BoardChatActionType = BoardChatAction["type"];
 
@@ -51,7 +147,27 @@ export const BOARD_CHAT_ACTION_TYPES: readonly BoardChatActionType[] = [
   "update_task",
   "move_task",
   "delete_task",
+  "create_board",
+  "update_board",
+  "create_goal",
+  "update_goal",
+  "add_goal_item",
+  "update_goal_item",
+  "delete_goal",
+  "delete_goal_item",
 ];
+
+/**
+ * Short ids used in BOARD_CONTEXT_JSON (b1, t1, g1, i1) so the model copies a
+ * few characters instead of a 36-character UUID. The server maps them back to
+ * the owner's real ids before an action runs; unknown ids are rejected.
+ */
+export type RefAliases = {
+  boards: Record<string, string>;
+  tasks: Record<string, string>;
+  goals: Record<string, string>;
+  items: Record<string, string>;
+};
 
 export type BoardChatActionStatus =
   | "applied"
@@ -68,6 +184,8 @@ export type BoardChatActionResult = {
   taskId?: string;
   boardId?: string | null;
   boardName?: string | null;
+  goalId?: string;
+  itemId?: string;
 };
 
 export type BoardChatHistoryTurn = {

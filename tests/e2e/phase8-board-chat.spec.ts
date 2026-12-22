@@ -100,7 +100,12 @@ test.describe("Phase 8 board assistant", () => {
                 boardName: null,
               },
             },
-            { type: "done", model: "fake-free" },
+            {
+              type: "done",
+              model: "fake-free",
+              actionBlock:
+                '```action\n[{"type":"create_task","title":"Buy milk"}]\n```',
+            },
           ]),
         });
       } else {
@@ -117,7 +122,13 @@ test.describe("Phase 8 board assistant", () => {
 
     await openChat(page);
     const dialog = chatDialog(page);
-    for (const name of ["Add a task", "Move a task", "Brainstorm", "Plan my day"]) {
+    for (const name of [
+      "Add a task",
+      "New goal",
+      "New board",
+      "Move a task",
+      "Plan my day",
+    ]) {
       await expect(dialog.getByRole("button", { name })).toBeVisible();
     }
 
@@ -145,10 +156,9 @@ test.describe("Phase 8 board assistant", () => {
       content: string;
     }>;
     expect(history).toContainEqual({ role: "user", content: "Add buy milk" });
-    expect(history).toContainEqual({
-      role: "assistant",
-      content: "Adding that task now.",
-    });
+    const assistantTurn = history.find((turn) => turn.role === "assistant");
+    expect(assistantTurn?.content).toContain("Adding that task now.");
+    expect(assistantTurn?.content).toContain("```action");
 
     await dialog.getByRole("button", { name: "New chat" }).click();
     await expect(dialog.getByRole("button", { name: "Add a task" })).toBeVisible();

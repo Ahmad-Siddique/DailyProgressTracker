@@ -268,3 +268,245 @@ describe("board chat action validation", () => {
     ).toBe(false);
   });
 });
+
+describe("board and goal action parsing", () => {
+  const GOAL_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const ITEM_ID = "55555555-5555-4555-8555-555555555555";
+
+  it("parses create_board with nested tasks and ignores boardId there", () => {
+    const parsed = parseBoardChatAction({
+      type: "create_board",
+      name: "  Travel   plans ",
+      kind: "monthly",
+      emoji: "✈️",
+      color: "teal",
+      tasks: [
+        {
+          type: "create_task",
+          title: "Book flight",
+          status: "todo",
+          boardId: BOARD_ID,
+          owner_id: "attacker",
+        },
+        { title: "Pack bags", localDate: "2026-12-24" },
+      ],
+      owner_id: "attacker",
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok || parsed.action.type !== "create_board") return;
+    expect(parsed.action.name).toBe("Travel plans");
+    expect(parsed.action.kind).toBe("monthly");
+    expect(parsed.action.emoji).toBe("✈️");
+    expect(parsed.action.color).toBe("teal");
+    expect(parsed.action.tasks).toEqual([
+      { title: "Book flight", status: "todo" },
+      { title: "Pack bags", localDate: "2026-12-24" },
+    ]);
+    expect(JSON.stringify(parsed.action)).not.toContain(BOARD_ID);
+    expect(JSON.stringify(parsed.action)).not.toContain("attacker");
+  });
+
+  it("defaults a board to daily and checks board fields", () => {
+    const daily = parseBoardChatAction({ type: "create_board", name: "Home" });
+    expect(daily.ok).toBe(true);
+    if (daily.ok && daily.action.type === "create_board") {
+      expect(daily.action.kind).toBe("daily");
+    }
+    const bad: unknown[] = [
+      { type: "create_board" },
+      { type: "create_board", name: "" },
+      { type: "create_board", name: "x".repeat(41) },
+      { type: "create_board", name: "Ok", kind: "weekly" },
+      { type: "create_board", name: "Ok", emoji: "" },
+      { type: "create_board", name: "Ok", emoji: "123456789" },
+      { type: "create_board", name: "Ok", color: "pink" },
+      { type: "create_board", name: "Ok", days: [0] },
+      { type: "create_board", name: "Ok", days: [1, 8] },
+      { type: "create_board", name: "Ok", followsDay: "yes" },
+      { type: "create_board", name: "Ok", tasks: [{ title: "" }] },
+      {
+        type: "create_board",
+        name: "Ok",
+        tasks: Array.from({ length: 21 }, (_, i) => ({ title: `T${i}` })),
+      },
+      { type: "update_board", boardId: BOARD_ID },
+      { type: "update_board", boardId: "b1", name: "x".repeat(41) },
+      { type: "update_board", boardId: "nope", name: "New" },
+    ];
+    for (const entry of bad) {
+      expect(parseBoardChatAction(entry).ok, JSON.stringify(entry)).toBe(false);
+    }
+    const updated = parseBoardChatAction({
+      type: "update_board",
+      boardId: "b1",
+      name: " Home ",
+      days: [6, 7, 6],
+      followsDay: true,
+    });
+    expect(updated.ok).toBe(true);
+    if (updated.ok && updated.action.type === "update_board") {
+      expect(updated.action.name).toBe("Home");
+      expect(updated.action.days).toEqual([6, 7]);
+      expect(updated.action.followsDay).toBe(true);
+    }
+  });
+
+  it("parses create_goal for every goal type and converts money amounts", () => {
+    const project = parseBoardChatAction({
+      type: "create_goal",
+      title: " Learn   Rust ",
+      goalType: "project",
+      deadlineDate: "2027-03-31",
+      priority: "high",
+      items: ["Read the book", " Build a CLI "],
+      owner_id: "attacker",
+    });
+    expect(project.ok).toBe(true);
+    if (project.ok && project.action.type === "create_goal") {
+      expect(project.action).toMatchObject({
+        type: "create_goal",
+        title: "Learn Rust",
+        goalType: "project",
+        deadlineDate: "2027-03-31",
+        priority: "high",
+        items: ["Read the book", "Build a CLI"],
+      });
+      expect(JSON.stringify(project.action)).not.toContain("attacker");
+    }
+
+    const money = parseBoardChatAction({
+      type: "create_goal",
+      title: "New bike",
+      goalType: "money",
+      currency: "PKR",
+      targetAmount: 120000,
+      openingAmount: "500.5",
+    });
+    expect(money.ok).toBe(true);
+    if (money.ok && money.action.type === "create_goal") {
+      expect(money.action.currency).toBe("PKR");
+      expect(money.action.targetMinor).toBe("12000000");
+      expect(money.action.openingMinor).toBe("50050");
+    }
+
+    const habit = parseBoardChatAction({
+      type: "create_goal",
+      title: "Read daily",
+      goalType: "habit",
+      cadence: "daily",
+    });
+    expect(habit.ok).toBe(true);
+
+    const custom = parseBoardChatAction({
+      type: "create_goal",
+      title: "Side project",
+      goalType: "custom",
+      categoryLabel: "Business",
+    });
+    expect(custom.ok).toBe(true);
+    if (custom.ok && custom.action.type === "create_goal") {
+      expect(custom.action.categoryLabel).toBe("Business");
+    }
+
+    const bad: unknown[] = [
+      { type: "create_goal" },
+      { type: "create_goal", title: "Ok", goalType: "dream" },
+      { type: "create_goal", title: "Ok", goalType: "money", targetAmount: 0, currency: "PKR" },
+      { type: "create_goal", title: "Ok", goalType: "money", targetAmount: -5, currency: "PKR" },
+      { type: "create_goal", title: "Ok", goalType: "money", targetAmount: "abc", currency: "PKR" },
+      { type: "create_goal", title: "Ok", currency: "EUR" },
+      { type: "create_goal", title: "Ok", cadence: "hourly" },
+      { type: "create_goal", title: "Ok", priority: "urgent" },
+      { type: "create_goal", title: "Ok", deadlineDate: "2027-02-30" },
+      { type: "create_goal", title: "Ok", items: [""] },
+      { type: "create_goal", title: "Ok", targetValue: -1 },
+    ];
+    for (const entry of bad) {
+      expect(parseBoardChatAction(entry).ok, JSON.stringify(entry)).toBe(false);
+    }
+  });
+
+  it("parses goal updates, milestones and goal deletes", () => {
+    const updated = parseBoardChatAction({
+      type: "update_goal",
+      goalId: "g2",
+      title: "Ship it",
+      deadlineDate: null,
+      priority: "low",
+    });
+    expect(updated.ok).toBe(true);
+    if (updated.ok && updated.action.type === "update_goal") {
+      expect(updated.action).toMatchObject({
+        goalId: "g2",
+        title: "Ship it",
+        deadlineDate: null,
+        priority: "low",
+      });
+    }
+    expect(parseBoardChatAction({ type: "update_goal", goalId: GOAL_ID }).ok).toBe(false);
+    expect(parseBoardChatAction({ type: "update_goal", goalId: "nope", title: "x" }).ok).toBe(false);
+
+    const added = parseBoardChatAction({ type: "add_goal_item", goalId: "g1", title: " Deploy " });
+    expect(added.ok).toBe(true);
+    if (added.ok && added.action.type === "add_goal_item") {
+      expect(added.action).toEqual({ type: "add_goal_item", goalId: "g1", title: "Deploy" });
+    }
+    expect(parseBoardChatAction({ type: "add_goal_item", goalId: "g1", title: "" }).ok).toBe(false);
+
+    const item = parseBoardChatAction({ type: "update_goal_item", itemId: "i1_2", status: "done" });
+    expect(item.ok).toBe(true);
+    if (item.ok && item.action.type === "update_goal_item") {
+      expect(item.action).toEqual({ type: "update_goal_item", itemId: "i1_2", status: "done" });
+    }
+    expect(parseBoardChatAction({ type: "update_goal_item", itemId: ITEM_ID }).ok).toBe(false);
+    expect(parseBoardChatAction({ type: "update_goal_item", itemId: ITEM_ID, status: "finished" }).ok).toBe(false);
+
+    expect(parseBoardChatAction({ type: "delete_goal", goalId: GOAL_ID }).ok).toBe(true);
+    expect(parseBoardChatAction({ type: "delete_goal_item", itemId: "i1_1" }).ok).toBe(true);
+    expect(parseBoardChatAction({ type: "delete_goal", goalId: "x" }).ok).toBe(false);
+    expect(parseBoardChatAction({ type: "delete_goal_item", itemId: "x" }).ok).toBe(false);
+  });
+
+  it("maps short ref ids to UUIDs and drops unknown aliases", () => {
+    const aliases = {
+      boards: { b1: BOARD_ID },
+      tasks: { t1: TASK_ID },
+      goals: { g1: GOAL_ID },
+      items: { i1_1: ITEM_ID },
+    };
+    const { actions, rejected } = parseActionList(
+      [
+        { type: "create_task", title: "Buy milk", boardId: "b1" },
+        { type: "move_task", taskId: "t1", status: "done" },
+        { type: "update_goal", goalId: "g1", title: "New title" },
+        { type: "update_goal_item", itemId: "i1_1", status: "done" },
+        { type: "create_task", title: "Nope", boardId: "b9" },
+        { type: "move_task", taskId: "t9", status: "done" },
+      ],
+      aliases,
+    );
+    expect(rejected).toBe(2);
+    expect(actions.map((action) => action.type)).toEqual([
+      "create_task",
+      "move_task",
+      "update_goal",
+      "update_goal_item",
+    ]);
+    expect(actions[0]).toMatchObject({ boardId: BOARD_ID });
+    expect(actions[1]).toMatchObject({ taskId: TASK_ID });
+    expect(actions[2]).toMatchObject({ goalId: GOAL_ID });
+    expect(actions[3]).toMatchObject({ itemId: ITEM_ID });
+  });
+
+  it("refuses aliases in a resolve body, which must carry real UUIDs", () => {
+    expect(
+      parseResolveBody({ kind: "resolve", action: { type: "create_task", title: "Walk", boardId: "b1" } }).ok,
+    ).toBe(false);
+    expect(
+      parseResolveBody({ kind: "resolve", action: { type: "delete_goal", goalId: "g1" } }).ok,
+    ).toBe(false);
+    expect(
+      parseResolveBody({ kind: "resolve", action: { type: "delete_goal", goalId: GOAL_ID } }).ok,
+    ).toBe(true);
+  });
+});

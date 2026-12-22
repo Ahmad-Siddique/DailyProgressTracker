@@ -286,7 +286,7 @@ describe("fake OpenRouter", () => {
     const models = state.calls
       .filter((c) => c.url.includes("completions"))
       .map((c) => (c.body as { model: string }).model);
-    expect(models.length).toBe(6);
+    expect(models.length).toBe(8);
     expect(models.every((id) => id === "openrouter/free")).toBe(true);
   });
 
@@ -669,7 +669,7 @@ describe("fake OpenRouter", () => {
       },
       { fetchFn: fake.fetchFn, now: () => Date.now() },
     );
-    expect(fake.calls()).toBe(6);
+    expect(fake.calls()).toBe(8);
     expect(result).toEqual({ ok: false, code: "no_qualifying_route" });
   });
 
@@ -688,7 +688,44 @@ describe("fake OpenRouter", () => {
       },
       { fetchFn: fake.fetchFn, now: () => Date.now() },
     );
-    expect(fake.calls()).toBe(6);
+    expect(fake.calls()).toBe(8);
     expect(result).toEqual({ ok: false, code: "free_model_unavailable" });
+  });
+
+  it("waits for the free-tier minute reset after an account 429", async () => {
+    process.env.OPENROUTER_FREE_MODELS = "openrouter/free";
+    const resetAt = Date.now() + 120;
+    const body = JSON.stringify({
+      error: {
+        message: "Rate limit exceeded: free-models-per-min. ",
+        code: 429,
+        metadata: {
+          headers: { "X-RateLimit-Reset": String(resetAt) },
+          limit_source: "openrouter_free_tier_per_minute",
+        },
+      },
+    });
+    const fake = sequenceFetch([
+      { status: 429, body },
+      { status: 429, body },
+      { text: "Back after the reset.", model: "fast/model:free" },
+    ]);
+    let text = "";
+    const result = await streamOpenRouterChat(
+      {
+        context: context(),
+        userMessages: [{ role: "user", content: "Help me plan my day" }],
+        onDelta: (d) => {
+          text += d;
+        },
+        onModel: () => {},
+      },
+      { fetchFn: fake.fetchFn, now: () => Date.now() },
+    );
+    // The two account 429s waited for the reset and did not spend attempts.
+    expect(result).toEqual({ ok: true, modelId: "fast/model:free" });
+    expect(text).toBe("Back after the reset.");
+    expect(fake.calls()).toBe(3);
+    expect(Date.now()).toBeGreaterThanOrEqual(resetAt);
   });
 });

@@ -55,14 +55,18 @@ type ModelsCache = {
 
 let modelsCache: ModelsCache | null = null;
 const CACHE_MS = 6 * 60 * 60 * 1000;
-const MAX_ATTEMPTS = 6;
+const MAX_ATTEMPTS = 8;
 const MAX_MODEL_IDS = 2;
-// The free router picks a backend for each request, and its reasoning routes
-// can take 20 to 100 seconds or more to send visible text. Keep a rolling
-// hedge of attempts while no text arrived yet; the first attempt that streams
-// text wins.
+// The free router picks a backend for each request: some answer in a few
+// seconds, some return 429 at once and some never send text. Keep a rolling
+// hedge of attempts while no text arrived yet; the first attempt that
+// streams text wins and the rest are aborted. Three seconds between starts
+// gets a fast backend early without spending the whole free request budget.
 const FIRST_CONTENT_MS = 150_000;
-const HEDGE_DELAY_MS = 8_000;
+// A turn may wait for a free-tier minute reset, but not longer than this.
+const TURN_DEADLINE_MS = 150_000;
+const DEFAULT_RATE_LIMIT_WAIT_MS = 5_000;
+const HEDGE_DELAY_MS = 3_000;
 const MAX_OUTPUT_TOKENS = 4096;
 const REASONING_PARAMS = { effort: "minimal" };
 
@@ -219,10 +223,59 @@ type AttemptResult =
       ok: false;
       retry: boolean;
       rateLimited: boolean;
+      accountLimited: boolean;
+      resetAt: number | null;
       privacyFailure: boolean;
       authFailure: boolean;
       outcome: string;
     };
+
+type RateLimitInfo = { accountLimited: boolean; resetAt: number | null };
+
+/**
+ * OpenRouter's free tier allows 20 requests a minute per account. Those 429
+ * bodies say "free-models-per-min" and carry the reset time of the window.
+ * An upstream 429 from one free model is different: another roll of the
+ * router can succeed at once.
+ */
+export function parseRateLimitResponse(
+  body: string,
+  headers: Headers,
+): RateLimitInfo {
+  if (!/free-models-per-min|openrouter_free_tier_per_minute/i.test(body)) {
+    return { accountLimited: false, resetAt: null };
+  }
+  const raw: unknown[] = [];
+  try {
+    const parsed = JSON.parse(body) as {
+      error?: { metadata?: { headers?: Record<string, unknown> } };
+    };
+    const embedded = parsed.error?.metadata?.headers;
+    if (embedded) {
+      for (const [key, value] of Object.entries(embedded)) {
+        if (key.toLowerCase() === "x-ratelimit-reset") raw.push(value);
+      }
+    }
+  } catch {
+    // Fall back to the response headers below.
+  }
+  const header = headers.get("x-ratelimit-reset");
+  if (header !== null) raw.push(header);
+  for (const value of raw) {
+    const n =
+      typeof value === "number"
+        ? value
+        : typeof value === "string"
+          ? Number(value)
+          : Number.NaN;
+    if (!Number.isFinite(n) || n <= 0) continue;
+    return {
+      accountLimited: true,
+      resetAt: n < 100_000_000_000 ? n * 1000 : n,
+    };
+  }
+  return { accountLimited: true, resetAt: null };
+}
 
 async function attemptModel(
   fetchFn: typeof fetch,
@@ -244,6 +297,8 @@ async function attemptModel(
     overrides: Partial<{
       retry: boolean;
       rateLimited: boolean;
+      accountLimited: boolean;
+      resetAt: number | null;
       privacyFailure: boolean;
       authFailure: boolean;
     }> = {},
@@ -251,6 +306,8 @@ async function attemptModel(
     ok: false,
     retry: true,
     rateLimited: false,
+    accountLimited: false,
+    resetAt: null,
     privacyFailure: false,
     authFailure: false,
     outcome,
@@ -295,7 +352,13 @@ async function attemptModel(
       return failure("http_402");
     }
     if (res.status === 429) {
-      return failure("http_429", { rateLimited: true });
+      const body = await res.text().catch(() => "");
+      const limit = parseRateLimitResponse(body, res.headers);
+      return failure("http_429", {
+        rateLimited: true,
+        accountLimited: limit.accountLimited,
+        resetAt: limit.resetAt,
+      });
     }
     if (res.status === 404) {
       return failure("http_404", { privacyFailure: true });
@@ -445,14 +508,14 @@ export async function streamOpenRouterChat(
   let inFlight = 0;
   const turnStartedAt = Date.now();
 
-  // `openrouter/free` picks a route for each request. A slow reasoning route
-  // can still send text after 20 to 100 seconds, a throttled upstream free
-  // model returns 429, and a stalled route never sends text. Keep a rolling
-  // hedge of attempts in parallel: start another attempt after the hedge
-  // delay while no visible text arrived, and start the next one at once when
-  // an attempt ends without text (including 429 and privacy 404, because the
-  // router can pick a different free backend for each request). The first
-  // attempt to stream visible text becomes the reply; the others are aborted.
+  // `openrouter/free` picks a route for each request. A throttled upstream
+  // free model returns 429 at once, a slow route sends text after tens of
+  // seconds, and a stalled route never sends text. Keep a rolling hedge of
+  // attempts in parallel: start another attempt after the hedge delay while
+  // no visible text arrived, and start the next one at once when an attempt
+  // ends without text (including 429 and privacy 404, because the router can
+  // pick a different free backend for each request). The first attempt to
+  // stream visible text becomes the reply; the others are aborted.
   const modelIds = candidates.slice(0, MAX_MODEL_IDS);
   const tries = new Map<string, number>();
 
@@ -466,6 +529,11 @@ export async function streamOpenRouterChat(
     let winner: Attempt | null = null;
     let settled = false;
     let hedgeTimer: ReturnType<typeof setTimeout> | null = null;
+    let wakeTimer: ReturnType<typeof setTimeout> | null = null;
+    // Epoch ms until which the account's free-tier minute limit rejects new
+    // requests. Zero when no wait is needed.
+    let blockedUntil = 0;
+    let onAbort: (() => void) | null = null;
 
     const clearHedge = () => {
       if (hedgeTimer !== null) {
@@ -474,10 +542,19 @@ export async function streamOpenRouterChat(
       }
     };
 
+    const clearWake = () => {
+      if (wakeTimer !== null) {
+        clearTimeout(wakeTimer);
+        wakeTimer = null;
+      }
+    };
+
     const finish = (result: StreamChatResult) => {
       if (settled) return;
       settled = true;
       clearHedge();
+      clearWake();
+      if (onAbort) input.signal?.removeEventListener("abort", onAbort);
       for (const attempt of attempts) attempt.controller.abort();
       resolve(result);
     };
@@ -506,6 +583,24 @@ export async function streamOpenRouterChat(
         finish({ ok: false, code: "disconnected" });
         return;
       }
+      const nowMs = Date.now();
+      if (blockedUntil > nowMs) {
+        // Account-level free-tier limit: wait for the window to reset instead
+        // of sending requests that OpenRouter rejects without routing.
+        if (blockedUntil > turnStartedAt + TURN_DEADLINE_MS) {
+          finishWithError();
+          return;
+        }
+        if (wakeTimer === null) {
+          wakeTimer = setTimeout(() => {
+            wakeTimer = null;
+            blockedUntil = 0;
+            startAttempt();
+          }, Math.max(50, blockedUntil - nowMs + 100));
+        }
+        return;
+      }
+      blockedUntil = 0;
       if (attemptsStarted >= MAX_ATTEMPTS) return;
       const modelId = pickModelId();
       if (!modelId) return;
@@ -598,12 +693,31 @@ export async function streamOpenRouterChat(
         }
         if (!result.rateLimited) saw429Only = false;
         if (!result.privacyFailure) sawPrivacyOnly = false;
+        if (result.accountLimited) {
+          // The per-minute limit is per account, not per upstream model.
+          // Keep the attempt budget for real tries and wait for the reset.
+          attemptsStarted = Math.max(0, attemptsStarted - 1);
+          tries.set(modelId, Math.max(0, (tries.get(modelId) ?? 1) - 1));
+          const resetAt =
+            result.resetAt ?? Date.now() + DEFAULT_RATE_LIMIT_WAIT_MS;
+          blockedUntil = Math.max(blockedUntil, resetAt);
+          if (inFlight === 0) {
+            clearHedge();
+            startAttempt();
+            if (!settled && inFlight === 0 && wakeTimer === null) {
+              finishWithError();
+            }
+          }
+          return;
+        }
         clearHedge();
         startAttempt();
-        if (!winner && inFlight === 0) finishWithError();
+        if (!winner && inFlight === 0 && wakeTimer === null) finishWithError();
       });
     };
 
+    onAbort = () => finish({ ok: false, code: "disconnected" });
+    input.signal?.addEventListener("abort", onAbort, { once: true });
     startAttempt();
     if (!winner && attemptsStarted === 0) finishWithError();
   });

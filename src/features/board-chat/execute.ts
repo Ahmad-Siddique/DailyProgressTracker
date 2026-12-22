@@ -2,17 +2,42 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { positionAtEnd } from "@/features/board/position";
 import { monthLabel } from "@/features/board/monthly";
 import { STATUS_LABEL, type TaskStatus } from "@/features/board/selectors";
+import type { BoardColor, BoardKind } from "@/features/board/boards-api";
+import {
+  GOAL_ITEM_STATUS_LABEL,
+  type GoalItemStatus,
+} from "@/features/goals/selectors";
 import { ownerClock } from "@/lib/clock";
-import type { BoardChatAction, BoardChatActionResult } from "./types";
+import type {
+  BoardChatAction,
+  BoardChatActionResult,
+  NewTaskFields,
+} from "./types";
 
 type Sb = SupabaseClient;
 type Row = Record<string, unknown>;
+
+const BOARD_LIMIT = 20;
+const GOAL_ITEM_STATUSES: readonly GoalItemStatus[] = [
+  "not_started",
+  "in_progress",
+  "practicing",
+  "done",
+];
+
+function normalizeBoardName(name: string): string {
+  return name.trim().replace(/\s+/g, " ");
+}
 
 type BoardInfo = {
   id: string;
   name: string;
   emoji: string;
-  kind: "daily" | "monthly";
+  kind: BoardKind;
+  color: BoardColor;
+  days: number[];
+  followsDay: boolean;
+  version: number;
 };
 
 type TaskInfo = {
@@ -29,13 +54,28 @@ type TaskInfo = {
   mandatory: boolean;
 };
 
+type GoalInfo = {
+  id: string;
+  title: string;
+  goalType: string;
+  version: number;
+};
+
+type GoalItemInfo = {
+  id: string;
+  title: string;
+  status: GoalItemStatus;
+  goalId: string;
+  version: number;
+};
+
 export type ExecuteBoardChatOptions = {
   userId: string;
   /** Delete runs only on an explicit confirmation click. */
   confirmDelete?: boolean;
 };
 
-function boardLabel(board: BoardInfo): string {
+function boardLabel(board: { emoji: string; name: string }): string {
   return `${board.emoji} ${board.name}`;
 }
 
@@ -50,7 +90,7 @@ function failed(
 async function listActiveBoards(supabase: Sb, userId: string): Promise<BoardInfo[]> {
   const { data } = await supabase
     .from("boards")
-    .select("id, name, emoji, kind")
+    .select("id, name, emoji, kind, color, days, follows_day, version")
     .eq("owner_id", userId)
     .is("archived_at", null)
     .order("position", { ascending: true });
@@ -59,6 +99,10 @@ async function listActiveBoards(supabase: Sb, userId: string): Promise<BoardInfo
     name: String(row.name),
     emoji: String(row.emoji ?? "🗂️"),
     kind: row.kind === "monthly" ? "monthly" : "daily",
+    color: (row.color ?? "slate") as BoardColor,
+    days: Array.isArray(row.days) ? (row.days as unknown[]).map(Number) : [],
+    followsDay: row.follows_day === true,
+    version: Number(row.version ?? 1),
   }));
 }
 
@@ -103,6 +147,49 @@ async function findTask(
   };
 }
 
+async function findGoal(
+  supabase: Sb,
+  userId: string,
+  goalId: string,
+): Promise<GoalInfo | null> {
+  const { data } = await supabase
+    .from("goals")
+    .select("id, title, goal_type, version")
+    .eq("owner_id", userId)
+    .eq("id", goalId)
+    .maybeSingle();
+  if (!data) return null;
+  const row = data as Row;
+  return {
+    id: String(row.id),
+    title: String(row.title),
+    goalType: String(row.goal_type ?? "project"),
+    version: Number(row.version ?? 1),
+  };
+}
+
+async function findGoalItem(
+  supabase: Sb,
+  userId: string,
+  itemId: string,
+): Promise<GoalItemInfo | null> {
+  const { data } = await supabase
+    .from("goal_items")
+    .select("id, title, status, goal_id, version")
+    .eq("owner_id", userId)
+    .eq("id", itemId)
+    .maybeSingle();
+  if (!data) return null;
+  const row = data as Row;
+  return {
+    id: String(row.id),
+    title: String(row.title),
+    status: row.status as GoalItemStatus,
+    goalId: String(row.goal_id),
+    version: Number(row.version ?? 1),
+  };
+}
+
 async function columnPositions(
   supabase: Sb,
   userId: string,
@@ -132,6 +219,39 @@ function timeError(
     return "The end time must be after the start time.";
   }
   return null;
+}
+
+async function insertTask(
+  supabase: Sb,
+  userId: string,
+  boardId: string,
+  status: TaskStatus,
+  month: string | null,
+  position: string,
+  fields: NewTaskFields,
+): Promise<{ ok: boolean; taskId?: string }> {
+  const { data, error } = await supabase
+    .from("tasks")
+    .insert({
+      owner_id: userId,
+      board_id: boardId,
+      title: fields.title,
+      notes: fields.notes ?? null,
+      month,
+      status,
+      local_date: fields.localDate ?? null,
+      start_time: fields.startTime ?? null,
+      end_time: fields.endTime ?? null,
+      mandatory: fields.mandatory === true,
+      position,
+      version: 1,
+      // The table requires completed_at exactly when the status is done.
+      completed_at: status === "done" ? new Date().toISOString() : null,
+    })
+    .select("id")
+    .single();
+  if (error || !data) return { ok: false };
+  return { ok: true, taskId: String((data as Row).id) };
 }
 
 async function runCreate(
@@ -177,26 +297,16 @@ async function runCreate(
   );
   const position = positionAtEnd(positions);
 
-  const { data, error } = await supabase
-    .from("tasks")
-    .insert({
-      owner_id: opts.userId,
-      board_id: target.id,
-      title: action.title,
-      notes: action.notes ?? null,
-      month,
-      status,
-      local_date: action.localDate ?? null,
-      start_time: action.startTime ?? null,
-      end_time: action.endTime ?? null,
-      mandatory: action.mandatory === true,
-      position,
-      version: 1,
-    })
-    .select("id")
-    .single();
-
-  if (error || !data) {
+  const inserted = await insertTask(
+    supabase,
+    opts.userId,
+    target.id,
+    status,
+    month,
+    position,
+    action,
+  );
+  if (!inserted.ok) {
     return failed(action, "I could not add that task. Try again.");
   }
   return {
@@ -206,7 +316,7 @@ async function runCreate(
       target.kind === "monthly" && month
         ? `Added “${action.title}” to ${boardLabel(target)} · ${monthLabel(month)} · ${STATUS_LABEL[status]}`
         : `Added “${action.title}” to ${boardLabel(target)} · ${STATUS_LABEL[status]}`,
-    taskId: String((data as Row).id),
+    taskId: inserted.taskId,
     boardId: target.id,
     boardName: target.name,
   };
@@ -389,15 +499,524 @@ async function runDelete(
   };
 }
 
+async function runCreateBoard(
+  supabase: Sb,
+  action: Extract<BoardChatAction, { type: "create_board" }>,
+  opts: ExecuteBoardChatOptions,
+): Promise<BoardChatActionResult> {
+  const name = normalizeBoardName(action.name);
+  const active = await listActiveBoards(supabase, opts.userId);
+  if (active.length >= BOARD_LIMIT) {
+    return failed(action, `You can have ${BOARD_LIMIT} boards at most.`);
+  }
+  if (
+    active.some(
+      (board) => board.name.trim().toLowerCase() === name.toLowerCase(),
+    )
+  ) {
+    return failed(action, "A board with this name already exists.");
+  }
+
+  const { data: posRows, error: posError } = await supabase
+    .from("boards")
+    .select("position")
+    .eq("owner_id", opts.userId);
+  if (posError) return failed(action, "I could not create that board. Try again.");
+  const position = positionAtEnd(
+    ((posRows ?? []) as Row[]).map((row) => String(row.position ?? "")),
+  );
+
+  const kind: BoardKind = action.kind;
+  const emoji = action.emoji ?? "🗂️";
+  const color: BoardColor = action.color ?? "slate";
+  const days = kind === "monthly" ? [] : (action.days ?? []);
+  const followsDay = kind === "monthly" ? false : action.followsDay === true;
+  if (followsDay && days.length === 0) {
+    return failed(
+      action,
+      "Pick at least one day for a daily board, or turn followsDay off.",
+    );
+  }
+
+  const { data, error } = await supabase
+    .from("boards")
+    .insert({
+      owner_id: opts.userId,
+      name,
+      emoji,
+      color,
+      days,
+      follows_day: followsDay,
+      kind,
+      position,
+    })
+    .select("id")
+    .single();
+  if (error || !data) {
+    return failed(action, "I could not create that board. Try again.");
+  }
+  const boardId = String((data as Row).id);
+
+  const drafts = action.tasks ?? [];
+  let added = 0;
+  let skipped = 0;
+  if (drafts.length > 0) {
+    const month =
+      kind === "monthly" ? await currentMonthFor(supabase, opts.userId) : null;
+    const takenByStatus: Record<TaskStatus, string[]> = {
+      backlog: [],
+      todo: [],
+      in_progress: [],
+      done: [],
+    };
+    for (const draft of drafts) {
+      const status: TaskStatus = draft.status ?? "backlog";
+      const taskMonth = kind === "monthly" ? (draft.month ?? month) : null;
+      const timeProblem = timeError(
+        draft.localDate ?? null,
+        draft.startTime ?? null,
+        draft.endTime ?? null,
+      );
+      if (timeProblem) {
+        skipped += 1;
+        continue;
+      }
+      const taskPosition = positionAtEnd(takenByStatus[status]);
+      const inserted = await insertTask(
+        supabase,
+        opts.userId,
+        boardId,
+        status,
+        taskMonth,
+        taskPosition,
+        draft,
+      );
+      if (!inserted.ok) {
+        skipped += 1;
+        continue;
+      }
+      takenByStatus[status].push(taskPosition);
+      added += 1;
+    }
+  }
+
+  let message = `Created board ${emoji} ${name}${kind === "monthly" ? " · monthly" : ""}`;
+  if (added > 0) message += ` with ${added} task${added === 1 ? "" : "s"}`;
+  if (skipped > 0) {
+    message += ` · ${skipped} task${skipped === 1 ? " was" : "s were"} skipped`;
+  }
+  return {
+    action,
+    status: "applied",
+    message,
+    boardId,
+    boardName: name,
+  };
+}
+
+async function runUpdateBoard(
+  supabase: Sb,
+  action: Extract<BoardChatAction, { type: "update_board" }>,
+  opts: ExecuteBoardChatOptions,
+): Promise<BoardChatActionResult> {
+  const boards = await listActiveBoards(supabase, opts.userId);
+  const board = boards.find((entry) => entry.id === action.boardId) ?? null;
+  if (!board) return failed(action, "That board was not found.");
+
+  const nextName =
+    action.name !== undefined ? normalizeBoardName(action.name) : undefined;
+  if (
+    nextName !== undefined &&
+    boards.some(
+      (entry) =>
+        entry.id !== board.id &&
+        entry.name.trim().toLowerCase() === nextName.toLowerCase(),
+    )
+  ) {
+    return failed(action, "A board with this name already exists.");
+  }
+
+  const patch: Row = {};
+  if (nextName !== undefined) patch.name = nextName;
+  if (action.emoji !== undefined) patch.emoji = action.emoji;
+  if (action.color !== undefined) patch.color = action.color;
+  if (action.days !== undefined || action.followsDay !== undefined) {
+    if (board.kind !== "daily") {
+      return failed(action, "Days are for daily boards only.");
+    }
+    const days = action.days ?? board.days;
+    const followsDay = action.followsDay ?? board.followsDay;
+    if (followsDay && days.length === 0) {
+      return failed(
+        action,
+        "Pick at least one day for a daily board, or turn followsDay off.",
+      );
+    }
+    patch.days = days;
+    patch.follows_day = followsDay;
+  }
+  if (Object.keys(patch).length === 0) {
+    return failed(action, "I did not find anything to change.");
+  }
+
+  const { data, error } = await supabase
+    .from("boards")
+    .update({ ...patch, version: board.version + 1 })
+    .eq("owner_id", opts.userId)
+    .eq("id", board.id)
+    .eq("version", board.version)
+    .select("id")
+    .maybeSingle();
+  if (error) return failed(action, "I could not update that board. Try again.");
+  if (!data) return failed(action, "That board changed elsewhere. Try again.");
+
+  const name = nextName ?? board.name;
+  const emoji = action.emoji ?? board.emoji;
+  return {
+    action,
+    status: "applied",
+    message: `Updated board ${emoji} ${name}`,
+    boardId: board.id,
+    boardName: name,
+  };
+}
+
+async function runCreateGoal(
+  supabase: Sb,
+  action: Extract<BoardChatAction, { type: "create_goal" }>,
+  opts: ExecuteBoardChatOptions,
+): Promise<BoardChatActionResult> {
+  const type = action.goalType;
+  let cadence: string | null = null;
+  if (type === "money") {
+    if (!action.currency || !action.targetMinor) {
+      return failed(
+        action,
+        "A money goal needs a currency (PKR or USD) and a target amount.",
+      );
+    }
+    cadence = action.cadence ?? "monthly";
+  } else if (type === "habit") {
+    cadence = action.cadence ?? "daily";
+  } else if (type === "custom") {
+    if (!action.categoryLabel) {
+      return failed(action, "A custom goal needs a category name.");
+    }
+  }
+
+  const { data: posRows, error: posError } = await supabase
+    .from("goals")
+    .select("position")
+    .eq("owner_id", opts.userId);
+  if (posError) return failed(action, "I could not create that goal. Try again.");
+  const position = positionAtEnd(
+    ((posRows ?? []) as Row[]).map((row) => String(row.position ?? "")),
+  );
+
+  const measurable =
+    type === "habit" || type === "learning" || type === "health";
+  const { data, error } = await supabase
+    .from("goals")
+    .insert({
+      owner_id: opts.userId,
+      title: action.title,
+      notes: action.notes ?? null,
+      deadline_date: action.deadlineDate ?? null,
+      position,
+      goal_type: type,
+      category_label: action.categoryLabel ?? null,
+      currency: type === "money" ? action.currency ?? null : null,
+      target_minor: type === "money" ? action.targetMinor ?? null : null,
+      opening_minor: type === "money" ? action.openingMinor ?? "0" : "0",
+      cadence,
+      start_date: action.startDate ?? null,
+      target_value: measurable ? action.targetValue ?? null : null,
+      unit:
+        type === "learning" || type === "health"
+          ? action.unit ?? null
+          : null,
+      priority: type === "project" ? action.priority ?? null : null,
+      custom_fields: [],
+    })
+    .select("id")
+    .single();
+  if (error || !data) {
+    return failed(action, "I could not create that goal. Try again.");
+  }
+  const goalId = String((data as Row).id);
+
+  const titles = action.items ?? [];
+  let addedItems = 0;
+  if (titles.length > 0) {
+    const taken: string[] = [];
+    for (const title of titles) {
+      const itemPosition = positionAtEnd(taken);
+      const { error: itemError } = await supabase.from("goal_items").insert({
+        goal_id: goalId,
+        owner_id: opts.userId,
+        title,
+        status: "not_started",
+        position: itemPosition,
+        status_changed_at: new Date().toISOString(),
+      });
+      if (itemError) break;
+      taken.push(itemPosition);
+      addedItems += 1;
+    }
+  }
+
+  let message = `Created goal “${action.title}”`;
+  if (addedItems > 0) {
+    message += ` with ${addedItems} milestone${addedItems === 1 ? "" : "s"}`;
+  }
+  const missing = titles.length - addedItems;
+  if (missing > 0) {
+    message += ` · ${missing} milestone${missing === 1 ? " was" : "s were"} not added`;
+  }
+  return { action, status: "applied", message, goalId };
+}
+
+async function runUpdateGoal(
+  supabase: Sb,
+  action: Extract<BoardChatAction, { type: "update_goal" }>,
+  opts: ExecuteBoardChatOptions,
+): Promise<BoardChatActionResult> {
+  const goal = await findGoal(supabase, opts.userId, action.goalId);
+  if (!goal) return failed(action, "That goal was not found.");
+
+  const patch: Row = {};
+  if (action.title !== undefined) patch.title = action.title;
+  if (action.notes !== undefined) patch.notes = action.notes;
+  if (action.deadlineDate !== undefined) patch.deadline_date = action.deadlineDate;
+  if (action.priority !== undefined) {
+    if (action.priority !== null && goal.goalType !== "project") {
+      return failed(action, "Priority is for project goals only.");
+    }
+    patch.priority = action.priority;
+  }
+  if (action.categoryLabel !== undefined) {
+    patch.category_label = action.categoryLabel;
+  }
+  if (Object.keys(patch).length === 0) {
+    return failed(action, "I did not find anything to change.");
+  }
+
+  const { data, error } = await supabase
+    .from("goals")
+    .update({ ...patch, version: goal.version + 1 })
+    .eq("owner_id", opts.userId)
+    .eq("id", goal.id)
+    .eq("version", goal.version)
+    .select("id")
+    .maybeSingle();
+  if (error) return failed(action, "I could not update that goal. Try again.");
+  if (!data) return failed(action, "That goal changed elsewhere. Try again.");
+
+  return {
+    action,
+    status: "applied",
+    message: `Updated goal “${action.title ?? goal.title}”`,
+    goalId: goal.id,
+  };
+}
+
+async function runAddGoalItem(
+  supabase: Sb,
+  action: Extract<BoardChatAction, { type: "add_goal_item" }>,
+  opts: ExecuteBoardChatOptions,
+): Promise<BoardChatActionResult> {
+  const goal = await findGoal(supabase, opts.userId, action.goalId);
+  if (!goal) return failed(action, "That goal was not found.");
+
+  const { data: posRows, error: posError } = await supabase
+    .from("goal_items")
+    .select("position")
+    .eq("owner_id", opts.userId)
+    .eq("goal_id", goal.id);
+  if (posError) {
+    return failed(action, "I could not add that milestone. Try again.");
+  }
+  const position = positionAtEnd(
+    ((posRows ?? []) as Row[]).map((row) => String(row.position ?? "")),
+  );
+
+  const { data, error } = await supabase
+    .from("goal_items")
+    .insert({
+      goal_id: goal.id,
+      owner_id: opts.userId,
+      title: action.title,
+      status: "not_started",
+      position,
+      status_changed_at: new Date().toISOString(),
+    })
+    .select("id")
+    .single();
+  if (error || !data) {
+    return failed(action, "I could not add that milestone. Try again.");
+  }
+  return {
+    action,
+    status: "applied",
+    message: `Added “${action.title}” to goal “${goal.title}”`,
+    goalId: goal.id,
+    itemId: String((data as Row).id),
+  };
+}
+
+async function runUpdateGoalItem(
+  supabase: Sb,
+  action: Extract<BoardChatAction, { type: "update_goal_item" }>,
+  opts: ExecuteBoardChatOptions,
+): Promise<BoardChatActionResult> {
+  if (
+    action.status !== undefined &&
+    !GOAL_ITEM_STATUSES.includes(action.status)
+  ) {
+    return failed(action, "That milestone status is not valid.");
+  }
+  const item = await findGoalItem(supabase, opts.userId, action.itemId);
+  if (!item) return failed(action, "That milestone was not found.");
+
+  const patch: Row = {};
+  if (action.title !== undefined) patch.title = action.title;
+  if (action.status !== undefined) {
+    patch.status = action.status;
+    patch.status_changed_at = new Date().toISOString();
+  }
+  if (Object.keys(patch).length === 0) {
+    return failed(action, "I did not find anything to change.");
+  }
+
+  const { data, error } = await supabase
+    .from("goal_items")
+    .update({ ...patch, version: item.version + 1 })
+    .eq("owner_id", opts.userId)
+    .eq("id", item.id)
+    .eq("version", item.version)
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    return failed(action, "I could not update that milestone. Try again.");
+  }
+  if (!data) return failed(action, "That milestone changed elsewhere. Try again.");
+
+  let message: string;
+  if (action.title !== undefined && action.status !== undefined) {
+    message = `Updated “${action.title}” · ${GOAL_ITEM_STATUS_LABEL[action.status]}`;
+  } else if (action.title !== undefined) {
+    message = `Renamed milestone to “${action.title}”`;
+  } else {
+    message = `Marked “${item.title}” as ${GOAL_ITEM_STATUS_LABEL[action.status!]}`;
+  }
+  return {
+    action,
+    status: "applied",
+    message,
+    goalId: item.goalId,
+    itemId: item.id,
+  };
+}
+
+async function runDeleteGoal(
+  supabase: Sb,
+  action: Extract<BoardChatAction, { type: "delete_goal" }>,
+  opts: ExecuteBoardChatOptions,
+): Promise<BoardChatActionResult> {
+  const goal = await findGoal(supabase, opts.userId, action.goalId);
+  if (!goal) return failed(action, "That goal was not found.");
+
+  if (!opts.confirmDelete) {
+    return {
+      action,
+      status: "needs_confirm",
+      message: `Delete goal “${goal.title}” and its milestones?`,
+      goalId: goal.id,
+    };
+  }
+
+  const { error } = await supabase
+    .from("goals")
+    .delete()
+    .eq("owner_id", opts.userId)
+    .eq("id", goal.id);
+  if (error) return failed(action, "I could not delete that goal. Try again.");
+
+  return {
+    action,
+    status: "applied",
+    message: `Deleted goal “${goal.title}”`,
+    goalId: goal.id,
+  };
+}
+
+async function runDeleteGoalItem(
+  supabase: Sb,
+  action: Extract<BoardChatAction, { type: "delete_goal_item" }>,
+  opts: ExecuteBoardChatOptions,
+): Promise<BoardChatActionResult> {
+  const item = await findGoalItem(supabase, opts.userId, action.itemId);
+  if (!item) return failed(action, "That milestone was not found.");
+
+  if (!opts.confirmDelete) {
+    return {
+      action,
+      status: "needs_confirm",
+      message: `Delete milestone “${item.title}”?`,
+      goalId: item.goalId,
+      itemId: item.id,
+    };
+  }
+
+  const { error } = await supabase
+    .from("goal_items")
+    .delete()
+    .eq("owner_id", opts.userId)
+    .eq("id", item.id);
+  if (error) {
+    return failed(action, "I could not delete that milestone. Try again.");
+  }
+
+  return {
+    action,
+    status: "applied",
+    message: `Deleted milestone “${item.title}”`,
+    goalId: item.goalId,
+    itemId: item.id,
+  };
+}
+
 export async function executeBoardChatAction(
   supabase: Sb,
   action: BoardChatAction,
   opts: ExecuteBoardChatOptions,
 ): Promise<BoardChatActionResult> {
-  if (action.type === "create_task") return runCreate(supabase, action, opts);
-  if (action.type === "update_task") return runUpdate(supabase, action, opts);
-  if (action.type === "move_task") return runMove(supabase, action, opts);
-  return runDelete(supabase, action, opts);
+  switch (action.type) {
+    case "create_task":
+      return runCreate(supabase, action, opts);
+    case "update_task":
+      return runUpdate(supabase, action, opts);
+    case "move_task":
+      return runMove(supabase, action, opts);
+    case "delete_task":
+      return runDelete(supabase, action, opts);
+    case "create_board":
+      return runCreateBoard(supabase, action, opts);
+    case "update_board":
+      return runUpdateBoard(supabase, action, opts);
+    case "create_goal":
+      return runCreateGoal(supabase, action, opts);
+    case "update_goal":
+      return runUpdateGoal(supabase, action, opts);
+    case "add_goal_item":
+      return runAddGoalItem(supabase, action, opts);
+    case "update_goal_item":
+      return runUpdateGoalItem(supabase, action, opts);
+    case "delete_goal":
+      return runDeleteGoal(supabase, action, opts);
+    default:
+      return runDeleteGoalItem(supabase, action, opts);
+  }
 }
 
 export async function executeBoardChatActions(

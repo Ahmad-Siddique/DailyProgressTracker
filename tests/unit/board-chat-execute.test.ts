@@ -8,7 +8,7 @@ import {
 import type { BoardChatAction } from "../../src/features/board-chat/types";
 
 type Row = Record<string, unknown>;
-type Table = "boards" | "tasks";
+type Table = "boards" | "tasks" | "goals" | "goal_items" | "profiles";
 
 type Filter =
   | { kind: "eq"; col: string; value: unknown }
@@ -18,6 +18,9 @@ type Filter =
 type FakeDb = {
   boards: Row[];
   tasks: Row[];
+  goals: Row[];
+  goalItems: Row[];
+  profiles: Row[];
   rpcCalls: Array<{ name: string; args: Record<string, unknown> }>;
   conflictMoves?: boolean;
   idCounter: number;
@@ -30,6 +33,10 @@ const BOARD_OTHER = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const TASK_1 = "11111111-1111-4111-8111-111111111111";
 const TASK_DONE = "33333333-3333-4333-8333-333333333333";
 const TASK_OTHER = "44444444-4444-4444-8444-444444444444";
+const GOAL_A = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const GOAL_OTHER = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const ITEM_1 = "55555555-5555-4555-8555-555555555555";
+const ITEM_OTHER = "66666666-6666-4666-8666-666666666666";
 
 function matches(row: Row, filters: Filter[]): boolean {
   return filters.every((filter) => {
@@ -40,6 +47,16 @@ function matches(row: Row, filters: Filter[]): boolean {
 }
 
 function createFakeSupabase(db: FakeDb) {
+  const idPrefix: Record<Table, string> = {
+    boards: "board",
+    tasks: "task",
+    goals: "goal",
+    goal_items: "item",
+    profiles: "profile",
+  };
+  const rowsFor = (table: Table): Row[] =>
+    table === "goal_items" ? db.goalItems : db[table];
+
   function tableBuilder(table: Table) {
     let op: "select" | "insert" | "update" | "delete" = "select";
     let payload: Row = {};
@@ -47,33 +64,35 @@ function createFakeSupabase(db: FakeDb) {
     let limit: number | null = null;
 
     function run(mode: "many" | "single" | "maybeSingle") {
+      const rows = rowsFor(table);
       let result: Row[] = [];
       if (op === "select") {
-        result = db[table].filter((row) => matches(row, filters));
+        result = rows.filter((row) => matches(row, filters));
         if (limit != null) result = result.slice(0, limit);
       } else if (op === "insert") {
         db.idCounter += 1;
         const row: Row = {
-          id: table === "tasks" ? `task-${db.idCounter}` : `board-${db.idCounter}`,
+          id: `${idPrefix[table]}-${db.idCounter}`,
           version: 1,
           ...payload,
         };
-        db[table].push(row);
+        rows.push(row);
         result = [row];
       } else if (op === "update") {
         result = [];
-        for (const row of db[table]) {
+        for (const row of rows) {
           if (!matches(row, filters)) continue;
           Object.assign(row, payload);
           result.push({ ...row });
         }
       } else {
         const kept: Row[] = [];
-        for (const row of db[table]) {
+        for (const row of rows) {
           if (matches(row, filters)) result.push({ ...row });
           else kept.push(row);
         }
-        db[table] = kept;
+        if (table === "goal_items") db.goalItems = kept;
+        else db[table] = kept;
       }
       if (mode === "many") return { data: result, error: null };
       if (mode === "single") {
@@ -170,7 +189,12 @@ function makeDb(): FakeDb {
         owner_id: USER,
         name: "Everyday",
         emoji: "🗂️",
+        color: "slate",
+        days: [],
+        follows_day: false,
+        kind: "daily",
         position: "m",
+        version: 1,
         archived_at: null,
       },
       {
@@ -178,7 +202,12 @@ function makeDb(): FakeDb {
         owner_id: USER,
         name: "Weekend",
         emoji: "🌙",
+        color: "violet",
+        days: [6, 7],
+        follows_day: true,
+        kind: "daily",
         position: "n",
+        version: 1,
         archived_at: null,
       },
       {
@@ -187,6 +216,7 @@ function makeDb(): FakeDb {
         name: "Theirs",
         emoji: "x",
         position: "m",
+        version: 1,
         archived_at: null,
       },
     ],
@@ -234,6 +264,53 @@ function makeDb(): FakeDb {
         mandatory: false,
       },
     ],
+    goals: [
+      {
+        id: GOAL_A,
+        owner_id: USER,
+        title: "Ship Dayboard",
+        goal_type: "project",
+        notes: "Ship the private board.",
+        deadline_date: "2027-01-31",
+        priority: "normal",
+        category_label: null,
+        position: "m",
+        version: 1,
+        archived_at: null,
+      },
+      {
+        id: GOAL_OTHER,
+        owner_id: "other-user",
+        title: "Secret goal",
+        goal_type: "project",
+        position: "m",
+        version: 1,
+        archived_at: null,
+      },
+    ],
+    goalItems: [
+      {
+        id: ITEM_1,
+        goal_id: GOAL_A,
+        owner_id: USER,
+        title: "Draft plan",
+        status: "in_progress",
+        position: "m",
+        version: 2,
+        status_changed_at: "2026-12-01T00:00:00Z",
+      },
+      {
+        id: ITEM_OTHER,
+        goal_id: GOAL_OTHER,
+        owner_id: "other-user",
+        title: "Secret step",
+        status: "not_started",
+        position: "m",
+        version: 1,
+        status_changed_at: "2026-12-01T00:00:00Z",
+      },
+    ],
+    profiles: [{ id: USER, timezone: "Asia/Karachi" }],
     rpcCalls: [],
     idCounter: 0,
   };
@@ -271,8 +348,28 @@ describe("board chat executor", () => {
       board_id: BOARD_A,
       status: "backlog",
       version: 1,
+      completed_at: null,
     });
     expect(created?.position).toBe("m");
+  });
+
+  it("sets completed_at when a task is created as done", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const result = await executeBoardChatAction(
+      supabase,
+      {
+        type: "create_task",
+        boardId: BOARD_A,
+        title: "Already done",
+        status: "done",
+      },
+      { userId: USER },
+    );
+    expect(result.status).toBe("applied");
+    const created = db.tasks.find((task) => task.title === "Already done");
+    expect(created?.status).toBe("done");
+    expect(typeof created?.completed_at).toBe("string");
   });
 
   it("creates a task on the requested board at the end of its column", async () => {
@@ -531,6 +628,7 @@ describe("board chat executor", () => {
       emoji: "📅",
       kind: "monthly",
       position: "o",
+      version: 1,
       archived_at: null,
     });
     const supabase = createFakeSupabase(db);
@@ -599,5 +697,380 @@ describe("board chat executor", () => {
     expect(db.tasks.find((task) => task.id === TASK_1)?.status).toBe(
       "in_progress",
     );
+  });
+});
+
+describe("board chat boards and goals", () => {
+  it("creates a board with nested tasks", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const result = await executeBoardChatAction(
+      supabase,
+      {
+        type: "create_board",
+        name: "Travel",
+        kind: "daily",
+        emoji: "✈️",
+        color: "teal",
+        tasks: [
+          { title: "Book flight", status: "todo", localDate: "2026-12-24" },
+          { title: "Pack bags", status: "backlog" },
+        ],
+      },
+      { userId: USER },
+    );
+    expect(result.status).toBe("applied");
+    expect(result.message).toBe("Created board ✈️ Travel with 2 tasks");
+    expect(result.boardName).toBe("Travel");
+    const board = db.boards.find((row) => row.id === result.boardId);
+    expect(board).toMatchObject({
+      owner_id: USER,
+      name: "Travel",
+      emoji: "✈️",
+      color: "teal",
+      kind: "daily",
+      days: [],
+      follows_day: false,
+      position: "nz",
+    });
+    const created = db.tasks.filter((row) => row.board_id === result.boardId);
+    expect(created).toHaveLength(2);
+    expect(created.find((row) => row.title === "Book flight")).toMatchObject({
+      status: "todo",
+      local_date: "2026-12-24",
+      position: "m",
+      version: 1,
+    });
+    expect(created.find((row) => row.title === "Pack bags")).toMatchObject({
+      status: "backlog",
+      position: "m",
+    });
+  });
+
+  it("creates a monthly board whose tasks get an explicit month", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const result = await executeBoardChatAction(
+      supabase,
+      {
+        type: "create_board",
+        name: "Savings",
+        kind: "monthly",
+        emoji: "📅",
+        days: [1, 2],
+        followsDay: true,
+        tasks: [{ title: "Buy coat", month: "2027-01", status: "todo" }],
+      },
+      { userId: USER },
+    );
+    expect(result.status).toBe("applied");
+    expect(result.message).toBe("Created board 📅 Savings · monthly with 1 task");
+    const board = db.boards.find((row) => row.id === result.boardId);
+    expect(board).toMatchObject({
+      kind: "monthly",
+      days: [],
+      follows_day: false,
+    });
+    const task = db.tasks.find((row) => row.board_id === result.boardId);
+    expect(task).toMatchObject({ month: "2027-01", status: "todo" });
+  });
+
+  it("rejects duplicate names and followsDay without days", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const duplicate = await executeBoardChatAction(
+      supabase,
+      { type: "create_board", name: " everyday ", kind: "daily" },
+      { userId: USER },
+    );
+    expect(duplicate.status).toBe("failed");
+    expect(duplicate.message).toBe("A board with this name already exists.");
+
+    const noDays = await executeBoardChatAction(
+      supabase,
+      {
+        type: "create_board",
+        name: "Weekdays",
+        kind: "daily",
+        followsDay: true,
+      },
+      { userId: USER },
+    );
+    expect(noDays.status).toBe("failed");
+    expect(noDays.message).toContain("at least one day");
+    expect(db.boards.some((row) => row.name === "Weekdays")).toBe(false);
+  });
+
+  it("updates a board with a version step and blocks duplicates", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const renamed = await executeBoardChatAction(
+      supabase,
+      {
+        type: "update_board",
+        boardId: BOARD_B,
+        name: "Days off",
+        emoji: "🏖️",
+      },
+      { userId: USER },
+    );
+    expect(renamed.status).toBe("applied");
+    expect(renamed.message).toBe("Updated board 🏖️ Days off");
+    expect(renamed.boardName).toBe("Days off");
+    expect(db.boards.find((row) => row.id === BOARD_B)).toMatchObject({
+      name: "Days off",
+      emoji: "🏖️",
+      version: 2,
+    });
+
+    const duplicate = await executeBoardChatAction(
+      supabase,
+      { type: "update_board", boardId: BOARD_B, name: "Everyday" },
+      { userId: USER },
+    );
+    expect(duplicate.status).toBe("failed");
+    expect(duplicate.message).toBe("A board with this name already exists.");
+
+    const foreign = await executeBoardChatAction(
+      supabase,
+      { type: "update_board", boardId: BOARD_OTHER, name: "Mine" },
+      { userId: USER },
+    );
+    expect(foreign.status).toBe("failed");
+    expect(db.boards.find((row) => row.id === BOARD_OTHER)?.name).toBe("Theirs");
+  });
+
+  it("creates a project goal with milestones", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const result = await executeBoardChatAction(
+      supabase,
+      {
+        type: "create_goal",
+        title: "Learn Rust",
+        goalType: "project",
+        notes: "Read and build.",
+        deadlineDate: "2027-03-31",
+        priority: "high",
+        items: ["Read the book", "Build a CLI"],
+      },
+      { userId: USER },
+    );
+    expect(result.status).toBe("applied");
+    expect(result.message).toBe("Created goal “Learn Rust” with 2 milestones");
+    expect(result.goalId).toBeTruthy();
+    const goal = db.goals.find((row) => row.id === result.goalId);
+    expect(goal).toMatchObject({
+      owner_id: USER,
+      title: "Learn Rust",
+      goal_type: "project",
+      notes: "Read and build.",
+      deadline_date: "2027-03-31",
+      priority: "high",
+      currency: null,
+      target_minor: null,
+      opening_minor: "0",
+      cadence: null,
+      custom_fields: [],
+    });
+    const items = db.goalItems.filter((row) => row.goal_id === result.goalId);
+    expect(items.map((row) => row.title)).toEqual(["Read the book", "Build a CLI"]);
+    expect(items[0]).toMatchObject({
+      owner_id: USER,
+      status: "not_started",
+      position: "m",
+      version: 1,
+    });
+    expect(items[1]?.position).toBe("mz");
+  });
+
+  it("creates money, habit and custom goals with their required fields", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+
+    const money = await executeBoardChatAction(
+      supabase,
+      {
+        type: "create_goal",
+        title: "New bike",
+        goalType: "money",
+        currency: "PKR",
+        targetMinor: "12000000",
+        openingMinor: "50050",
+      },
+      { userId: USER },
+    );
+    expect(money.status).toBe("applied");
+    expect(db.goals.find((row) => row.id === money.goalId)).toMatchObject({
+      goal_type: "money",
+      currency: "PKR",
+      target_minor: "12000000",
+      opening_minor: "50050",
+      cadence: "monthly",
+    });
+
+    const noTarget = await executeBoardChatAction(
+      supabase,
+      { type: "create_goal", title: "Vague", goalType: "money", currency: "PKR" },
+      { userId: USER },
+    );
+    expect(noTarget.status).toBe("failed");
+    expect(noTarget.message).toContain("currency");
+
+    const habit = await executeBoardChatAction(
+      supabase,
+      { type: "create_goal", title: "Read daily", goalType: "habit", targetValue: 1 },
+      { userId: USER },
+    );
+    expect(habit.status).toBe("applied");
+    expect(db.goals.find((row) => row.id === habit.goalId)).toMatchObject({
+      goal_type: "habit",
+      cadence: "daily",
+      target_value: 1,
+    });
+
+    const noCategory = await executeBoardChatAction(
+      supabase,
+      { type: "create_goal", title: "Side project", goalType: "custom" },
+      { userId: USER },
+    );
+    expect(noCategory.status).toBe("failed");
+    expect(noCategory.message).toBe("A custom goal needs a category name.");
+
+    const custom = await executeBoardChatAction(
+      supabase,
+      {
+        type: "create_goal",
+        title: "Side project",
+        goalType: "custom",
+        categoryLabel: "Business",
+      },
+      { userId: USER },
+    );
+    expect(custom.status).toBe("applied");
+    expect(db.goals.find((row) => row.id === custom.goalId)).toMatchObject({
+      goal_type: "custom",
+      category_label: "Business",
+    });
+  });
+
+  it("updates a goal, adds milestones and changes milestone status", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+
+    const updated = await executeBoardChatAction(
+      supabase,
+      {
+        type: "update_goal",
+        goalId: GOAL_A,
+        title: "Ship Dayboard v1",
+        deadlineDate: "2027-02-28",
+        priority: "high",
+      },
+      { userId: USER },
+    );
+    expect(updated.status).toBe("applied");
+    expect(updated.message).toBe("Updated goal “Ship Dayboard v1”");
+    expect(db.goals.find((row) => row.id === GOAL_A)).toMatchObject({
+      title: "Ship Dayboard v1",
+      deadline_date: "2027-02-28",
+      priority: "high",
+      version: 2,
+    });
+
+    const foreign = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal", goalId: GOAL_OTHER, title: "Mine" },
+      { userId: USER },
+    );
+    expect(foreign.status).toBe("failed");
+    expect(db.goals.find((row) => row.id === GOAL_OTHER)?.title).toBe("Secret goal");
+
+    const added = await executeBoardChatAction(
+      supabase,
+      { type: "add_goal_item", goalId: GOAL_A, title: "Deploy to Vercel" },
+      { userId: USER },
+    );
+    expect(added.status).toBe("applied");
+    expect(added.message).toBe("Added “Deploy to Vercel” to goal “Ship Dayboard v1”");
+    const newItem = db.goalItems.find((row) => row.id === added.itemId);
+    expect(newItem).toMatchObject({
+      goal_id: GOAL_A,
+      owner_id: USER,
+      status: "not_started",
+      position: "mz",
+    });
+
+    const done = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal_item", itemId: ITEM_1, status: "done" },
+      { userId: USER },
+    );
+    expect(done.status).toBe("applied");
+    expect(done.message).toBe("Marked “Draft plan” as Done");
+    expect(done.goalId).toBe(GOAL_A);
+    expect(db.goalItems.find((row) => row.id === ITEM_1)).toMatchObject({
+      status: "done",
+      version: 3,
+    });
+
+    const renamed = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal_item", itemId: ITEM_1, title: "Plan the work" },
+      { userId: USER },
+    );
+    expect(renamed.status).toBe("applied");
+    expect(renamed.message).toBe("Renamed milestone to “Plan the work”");
+
+    const badStatus = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal_item", itemId: ITEM_1, status: "finished" as never },
+      { userId: USER },
+    );
+    expect(badStatus.status).toBe("failed");
+
+    const foreignItem = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal_item", itemId: ITEM_OTHER, status: "done" },
+      { userId: USER },
+    );
+    expect(foreignItem.status).toBe("failed");
+    expect(db.goalItems.find((row) => row.id === ITEM_OTHER)?.status).toBe(
+      "not_started",
+    );
+  });
+
+  it("needs a confirm click before deleting a goal or milestone", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const deleteGoal: BoardChatAction = { type: "delete_goal", goalId: GOAL_A };
+    const proposed = await executeBoardChatAction(supabase, deleteGoal, {
+      userId: USER,
+    });
+    expect(proposed.status).toBe("needs_confirm");
+    expect(proposed.message).toBe("Delete goal “Ship Dayboard” and its milestones?");
+    expect(db.goals.some((row) => row.id === GOAL_A)).toBe(true);
+
+    const confirmed = await resolveBoardChatAction(supabase, USER, deleteGoal, null);
+    expect(confirmed.status).toBe("applied");
+    expect(confirmed.message).toBe("Deleted goal “Ship Dayboard”");
+    expect(db.goals.some((row) => row.id === GOAL_A)).toBe(false);
+
+    const deleteItem: BoardChatAction = {
+      type: "delete_goal_item",
+      itemId: ITEM_OTHER,
+    };
+    const foreign = await resolveBoardChatAction(supabase, USER, deleteItem, null);
+    expect(foreign.status).toBe("failed");
+    expect(db.goalItems.some((row) => row.id === ITEM_OTHER)).toBe(true);
+
+    const badBoard = await resolveBoardChatAction(
+      supabase,
+      USER,
+      { type: "delete_goal", goalId: GOAL_A },
+      BOARD_A,
+    );
+    expect(badBoard.status).toBe("failed");
+    expect(badBoard.message).toBe("That change does not use a board.");
   });
 });

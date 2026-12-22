@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Portal, useOverlayBehavior } from "@/components/ui/overlay";
 import type { Board } from "@/features/board/boards-api";
@@ -28,8 +29,9 @@ const ERROR_COPY: Record<string, string> = {
 
 const STARTERS = [
   { label: "Add a task", prompt: "Add a task: " },
+  { label: "New goal", prompt: "Create a goal to " },
+  { label: "New board", prompt: "Create a board called " },
   { label: "Move a task", prompt: "Move " },
-  { label: "Brainstorm", prompt: "Brainstorm ideas for " },
   { label: "Plan my day", prompt: "Help me plan my day." },
 ];
 
@@ -40,6 +42,9 @@ type AssistantMessage = {
   text: string;
   results: BoardChatActionResult[];
   notice: string | null;
+  // Raw action block from the model, sent back as history so the next turn
+  // sees that changes are written as a fenced action block.
+  actionBlock: string | null;
 };
 type ChatMessage = UserMessage | AssistantMessage;
 type LiveReply = { text: string; results: BoardChatActionResult[]; notice: string | null };
@@ -50,6 +55,7 @@ type SseEvent = {
   code?: string;
   message?: string;
   result?: BoardChatActionResult;
+  actionBlock?: string | null;
 };
 
 async function readSse(
@@ -101,7 +107,13 @@ async function readErrorCode(res: Response): Promise<string> {
 
 function historyFrom(messages: ChatMessage[]) {
   return messages
-    .map((message) => ({ role: message.role, content: message.text.trim() }))
+    .map((message) => ({
+      role: message.role,
+      content:
+        message.role === "assistant" && message.actionBlock
+          ? `${message.text.trim()}\n\n${message.actionBlock}`.trim()
+          : message.text.trim(),
+    }))
     .filter((turn) => turn.content.length > 0)
     .slice(-12);
 }
@@ -166,6 +178,8 @@ function ActionCard({
     status === "applied" &&
     !!result.boardId &&
     result.boardId !== currentBoardId;
+  const showGoalLink =
+    interactive && status === "applied" && !!result.goalId;
 
   return (
     <div
@@ -228,6 +242,14 @@ function ActionCard({
             >
               View {result.boardName ?? "board"}
             </button>
+          ) : null}
+          {showGoalLink && result.goalId ? (
+            <Link
+              href={`/goals/${result.goalId}`}
+              className="mt-1 inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-2"
+            >
+              View goal
+            </Link>
           ) : null}
         </div>
       </div>
@@ -321,6 +343,7 @@ export function BoardChat({
   const abortRef = React.useRef<AbortController | null>(null);
   const stoppedRef = React.useRef(false);
   const panelRef = React.useRef<HTMLDivElement>(null);
+  const logRef = React.useRef<HTMLDivElement>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const messagesRef = React.useRef<ChatMessage[]>([]);
   messagesRef.current = messages;
@@ -359,6 +382,13 @@ export function BoardChat({
   }, []);
 
   React.useEffect(() => {
+    // Keep the newest message and streamed text in view.
+    if (!open) return;
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [open, messages, live]);
+
+  React.useEffect(() => {
     if (!open) return;
     if (mobileLayout) return;
     const onKey = (event: KeyboardEvent) => {
@@ -395,6 +425,7 @@ export function BoardChat({
     let liveText = "";
     let liveResults: BoardChatActionResult[] = [];
     let liveNotice: string | null = null;
+    let liveActionBlock: string | null = null;
     let changed = false;
     const pushLive = () => {
       setLive({ text: liveText, results: liveResults, notice: liveNotice });
@@ -431,6 +462,8 @@ export function BoardChat({
         } else if (event.type === "notice") {
           liveNotice = event.message ?? null;
           pushLive();
+        } else if (event.type === "done") {
+          if (event.actionBlock) liveActionBlock = event.actionBlock;
         } else if (event.type === "error") {
           const code = event.code ?? "";
           setError((code && ERROR_COPY[code]) ?? "Send failed.");
@@ -450,6 +483,7 @@ export function BoardChat({
             text: liveText.trim(),
             results: liveResults,
             notice: liveNotice,
+            actionBlock: liveActionBlock,
           },
         ]);
       }
@@ -523,10 +557,13 @@ export function BoardChat({
           ...m,
           results: m.results.map((entry, i) =>
             i === index
-              ? {
+              ?                 {
                   ...entry,
                   status: "cancelled" as const,
-                  message: "Cancelled. The task was not deleted.",
+                  message:
+                    entry.action.type === "delete_task"
+                      ? "Cancelled. The task was not deleted."
+                      : "Cancelled. Nothing was deleted.",
                 }
               : entry,
           ),
@@ -624,6 +661,7 @@ export function BoardChat({
               </p>
 
               <div
+                ref={logRef}
                 role="log"
                 aria-label="Conversation"
                 aria-live="polite"
@@ -712,7 +750,7 @@ export function BoardChat({
                   id="board-chat-input"
                   ref={textareaRef}
                   className="db-input min-h-[64px] w-full resize-none text-sm"
-                  placeholder='Try "add buy milk to Weekend" or "move Groceries to Done"'
+                  placeholder='Try "add buy milk to Weekend" or "create a goal to read 12 books"'
                   value={draft}
                   maxLength={2000}
                   onChange={(event) => setDraft(event.target.value)}
