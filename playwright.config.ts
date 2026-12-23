@@ -211,6 +211,15 @@ export default defineConfig({
         reducedMotion: "reduce",
       },
     },
+    {
+      name: "phase9-desktop",
+      testMatch: /phase9-.*\.spec\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: phase1Base,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
   ],
   webServer: [
     {

@@ -71,6 +71,12 @@ export type UpdateBoardAction = {
   followsDay?: boolean;
 };
 
+/** A custom goal field the model may set. Stored as a text field. */
+export type GoalCustomFieldInput = {
+  label: string;
+  value: string;
+};
+
 export type CreateGoalAction = {
   type: "create_goal";
   title: string;
@@ -88,6 +94,7 @@ export type CreateGoalAction = {
   cadence?: GoalCadence;
   targetValue?: number | null;
   unit?: string | null;
+  customFields?: GoalCustomFieldInput[];
   items?: string[];
 };
 
@@ -97,14 +104,31 @@ export type UpdateGoalAction = {
   title?: string;
   notes?: string | null;
   deadlineDate?: string | null;
+  startDate?: string | null;
   priority?: GoalPriority | null;
   categoryLabel?: string | null;
+  currency?: "PKR" | "USD";
+  /** Decimal string of minor units. */
+  targetMinor?: string;
+  /** Decimal string of minor units. */
+  openingMinor?: string;
+  cadence?: GoalCadence;
+  targetValue?: number | null;
+  unit?: string | null;
+  archived?: boolean;
+  customFields?: GoalCustomFieldInput[];
 };
 
 export type AddGoalItemAction = {
   type: "add_goal_item";
   goalId: string;
   title: string;
+};
+
+export type AddGoalItemsAction = {
+  type: "add_goal_items";
+  goalId: string;
+  items: string[];
 };
 
 export type UpdateGoalItemAction = {
@@ -136,6 +160,7 @@ export type BoardChatAction =
   | CreateGoalAction
   | UpdateGoalAction
   | AddGoalItemAction
+  | AddGoalItemsAction
   | UpdateGoalItemAction
   | DeleteGoalAction
   | DeleteGoalItemAction;
@@ -152,10 +177,24 @@ export const BOARD_CHAT_ACTION_TYPES: readonly BoardChatActionType[] = [
   "create_goal",
   "update_goal",
   "add_goal_item",
+  "add_goal_items",
   "update_goal_item",
   "delete_goal",
   "delete_goal_item",
 ];
+
+/** The Goals assistant may only run goal and sub-goal actions. */
+export const GOAL_CHAT_ACTION_TYPES: readonly BoardChatActionType[] = [
+  "create_goal",
+  "update_goal",
+  "add_goal_item",
+  "add_goal_items",
+  "update_goal_item",
+  "delete_goal",
+  "delete_goal_item",
+];
+
+export type BoardChatScope = "board" | "goals";
 
 /**
  * Short ids used in BOARD_CONTEXT_JSON (b1, t1, g1, i1) so the model copies a

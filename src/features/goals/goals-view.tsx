@@ -30,6 +30,7 @@ import { GoalProgressBar, GoalStatusBar } from "@/features/goals/goal-progress-b
 import { GoalKpi } from "@/features/goals/goal-kpi";
 import { GoalTypeBadge } from "@/features/goals/goal-type-badge";
 import { GoalFormDialog } from "@/features/goals/goal-form-dialog";
+import { BoardChat } from "@/features/board/board-chat";
 import {
   GOAL_TYPE_META,
   GOAL_TYPE_ORDER,
@@ -1146,6 +1147,15 @@ export function GoalsView() {
           if (!saving) setFormOpen(false);
         }}
         onSubmit={(values) => void onCreate(values)}
+      />
+
+      <BoardChat
+        scope="goals"
+        onTasksChanged={() => {
+          void queryClient.invalidateQueries({ queryKey: ["goals-overview"] });
+          void queryClient.invalidateQueries({ queryKey: ["goal-detail"] });
+          void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+        }}
       />
     </section>
   );

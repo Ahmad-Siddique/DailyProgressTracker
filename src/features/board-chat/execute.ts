@@ -7,10 +7,18 @@ import {
   GOAL_ITEM_STATUS_LABEL,
   type GoalItemStatus,
 } from "@/features/goals/selectors";
+import {
+  normalizeGoalType,
+  sanitizeCustomFields,
+  type GoalCadence,
+  type GoalPriority,
+  type GoalType,
+} from "@/features/goals/types";
 import { ownerClock } from "@/lib/clock";
 import type {
   BoardChatAction,
   BoardChatActionResult,
+  GoalCustomFieldInput,
   NewTaskFields,
 } from "./types";
 
@@ -57,7 +65,19 @@ type TaskInfo = {
 type GoalInfo = {
   id: string;
   title: string;
-  goalType: string;
+  goalType: GoalType;
+  notes: string | null;
+  deadlineDate: string | null;
+  startDate: string | null;
+  priority: GoalPriority | null;
+  categoryLabel: string | null;
+  currency: "PKR" | "USD" | null;
+  targetMinor: string | null;
+  openingMinor: string;
+  cadence: GoalCadence | null;
+  targetValue: number | null;
+  unit: string | null;
+  archivedAt: string | null;
   version: number;
 };
 
@@ -154,7 +174,9 @@ async function findGoal(
 ): Promise<GoalInfo | null> {
   const { data } = await supabase
     .from("goals")
-    .select("id, title, goal_type, version")
+    .select(
+      "id, title, goal_type, notes, deadline_date, start_date, priority, category_label, currency, target_minor, opening_minor, cadence, target_value, unit, archived_at, version",
+    )
     .eq("owner_id", userId)
     .eq("id", goalId)
     .maybeSingle();
@@ -163,9 +185,37 @@ async function findGoal(
   return {
     id: String(row.id),
     title: String(row.title),
-    goalType: String(row.goal_type ?? "project"),
+    goalType: normalizeGoalType(row.goal_type),
+    notes: row.notes ? String(row.notes) : null,
+    deadlineDate: row.deadline_date ? String(row.deadline_date) : null,
+    startDate: row.start_date ? String(row.start_date) : null,
+    priority: (row.priority ?? null) as GoalPriority | null,
+    categoryLabel: row.category_label ? String(row.category_label) : null,
+    currency: (row.currency ?? null) as "PKR" | "USD" | null,
+    targetMinor:
+      row.target_minor != null ? String(row.target_minor) : null,
+    openingMinor: String(row.opening_minor ?? "0"),
+    cadence: (row.cadence ?? null) as GoalCadence | null,
+    targetValue: row.target_value != null ? Number(row.target_value) : null,
+    unit: row.unit ? String(row.unit) : null,
+    archivedAt: row.archived_at ? String(row.archived_at) : null,
     version: Number(row.version ?? 1),
   };
+}
+
+/** Model custom fields are plain text; ids are made here. */
+function customFieldsFromChat(
+  fields: GoalCustomFieldInput[] | undefined,
+): ReturnType<typeof sanitizeCustomFields> | undefined {
+  if (fields === undefined) return undefined;
+  return sanitizeCustomFields(
+    fields.map((field, index) => ({
+      id: `chat-field-${index + 1}`,
+      label: field.label,
+      type: "text" as const,
+      value: field.value,
+    })),
+  );
 }
 
 async function findGoalItem(
@@ -732,11 +782,11 @@ async function runCreateGoal(
       start_date: action.startDate ?? null,
       target_value: measurable ? action.targetValue ?? null : null,
       unit:
-        type === "learning" || type === "health"
+        type === "habit" || type === "learning" || type === "health"
           ? action.unit ?? null
           : null,
       priority: type === "project" ? action.priority ?? null : null,
-      custom_fields: [],
+      custom_fields: customFieldsFromChat(action.customFields) ?? [],
     })
     .select("id")
     .single();
@@ -767,13 +817,17 @@ async function runCreateGoal(
 
   let message = `Created goal “${action.title}”`;
   if (addedItems > 0) {
-    message += ` with ${addedItems} milestone${addedItems === 1 ? "" : "s"}`;
+    message += ` with ${addedItems} sub-goal${addedItems === 1 ? "" : "s"}`;
   }
   const missing = titles.length - addedItems;
   if (missing > 0) {
-    message += ` · ${missing} milestone${missing === 1 ? " was" : "s were"} not added`;
+    message += ` · ${missing} sub-goal${missing === 1 ? " was" : "s were"} not added`;
   }
   return { action, status: "applied", message, goalId };
+}
+
+function goalTypeError(action: BoardChatAction, message: string) {
+  return failed(action, message);
 }
 
 async function runUpdateGoal(
@@ -788,14 +842,86 @@ async function runUpdateGoal(
   if (action.title !== undefined) patch.title = action.title;
   if (action.notes !== undefined) patch.notes = action.notes;
   if (action.deadlineDate !== undefined) patch.deadline_date = action.deadlineDate;
+  if (action.startDate !== undefined) patch.start_date = action.startDate;
   if (action.priority !== undefined) {
     if (action.priority !== null && goal.goalType !== "project") {
-      return failed(action, "Priority is for project goals only.");
+      return goalTypeError(action, "Priority is for project goals only.");
     }
     patch.priority = action.priority;
   }
   if (action.categoryLabel !== undefined) {
+    if (action.categoryLabel !== null && goal.goalType !== "custom") {
+      return goalTypeError(action, "A category name is for custom goals only.");
+    }
     patch.category_label = action.categoryLabel;
+  }
+  if (action.currency !== undefined) {
+    if (goal.goalType !== "money") {
+      return goalTypeError(action, "Currency is for money goals only.");
+    }
+    patch.currency = action.currency;
+  }
+  if (action.targetMinor !== undefined) {
+    if (goal.goalType !== "money") {
+      return goalTypeError(action, "A target amount is for money goals only.");
+    }
+    patch.target_minor = action.targetMinor;
+  }
+  if (action.openingMinor !== undefined) {
+    if (goal.goalType !== "money") {
+      return goalTypeError(action, "A saved amount is for money goals only.");
+    }
+    patch.opening_minor = action.openingMinor;
+  }
+  if (action.cadence !== undefined) {
+    if (goal.goalType === "money") {
+      patch.cadence = action.cadence;
+    } else if (goal.goalType === "habit") {
+      if (action.cadence === "monthly") {
+        return goalTypeError(action, "A habit cadence is daily or weekly.");
+      }
+      patch.cadence = action.cadence;
+    } else {
+      return goalTypeError(
+        action,
+        "Cadence is for money and habit goals only.",
+      );
+    }
+  }
+  if (action.targetValue !== undefined) {
+    if (
+      goal.goalType !== "habit" &&
+      goal.goalType !== "learning" &&
+      goal.goalType !== "health"
+    ) {
+      return goalTypeError(
+        action,
+        "A target value is for habit, learning and health goals only.",
+      );
+    }
+    if (action.targetValue !== null && action.targetValue < 0) {
+      return goalTypeError(action, "The target value must be zero or greater.");
+    }
+    patch.target_value = action.targetValue;
+  }
+  if (action.unit !== undefined) {
+    if (
+      goal.goalType !== "habit" &&
+      goal.goalType !== "learning" &&
+      goal.goalType !== "health"
+    ) {
+      return goalTypeError(
+        action,
+        "A unit is for habit, learning and health goals only.",
+      );
+    }
+    patch.unit = action.unit;
+  }
+  if (action.customFields !== undefined) {
+    patch.custom_fields = customFieldsFromChat(action.customFields) ?? [];
+  }
+  if (action.archived !== undefined) {
+    patch.archived_at = action.archived ? new Date().toISOString() : null;
   }
   if (Object.keys(patch).length === 0) {
     return failed(action, "I did not find anything to change.");
@@ -812,11 +938,30 @@ async function runUpdateGoal(
   if (error) return failed(action, "I could not update that goal. Try again.");
   if (!data) return failed(action, "That goal changed elsewhere. Try again.");
 
+  const title = action.title ?? goal.title;
+  let message = `Updated goal “${title}”`;
+  if (action.archived !== undefined && Object.keys(patch).length === 1) {
+    message = action.archived
+      ? `Archived goal “${goal.title}”`
+      : `Restored goal “${goal.title}”`;
+  }
+  return { action, status: "applied", message, goalId: goal.id };
+}
+
+async function goalItemPositions(
+  supabase: Sb,
+  userId: string,
+  goalId: string,
+): Promise<{ ok: true; positions: string[] } | { ok: false }> {
+  const { data, error } = await supabase
+    .from("goal_items")
+    .select("position")
+    .eq("owner_id", userId)
+    .eq("goal_id", goalId);
+  if (error) return { ok: false };
   return {
-    action,
-    status: "applied",
-    message: `Updated goal “${action.title ?? goal.title}”`,
-    goalId: goal.id,
+    ok: true,
+    positions: ((data ?? []) as Row[]).map((row) => String(row.position ?? "")),
   };
 }
 
@@ -828,17 +973,11 @@ async function runAddGoalItem(
   const goal = await findGoal(supabase, opts.userId, action.goalId);
   if (!goal) return failed(action, "That goal was not found.");
 
-  const { data: posRows, error: posError } = await supabase
-    .from("goal_items")
-    .select("position")
-    .eq("owner_id", opts.userId)
-    .eq("goal_id", goal.id);
-  if (posError) {
-    return failed(action, "I could not add that milestone. Try again.");
+  const taken = await goalItemPositions(supabase, opts.userId, goal.id);
+  if (!taken.ok) {
+    return failed(action, "I could not add that sub-goal. Try again.");
   }
-  const position = positionAtEnd(
-    ((posRows ?? []) as Row[]).map((row) => String(row.position ?? "")),
-  );
+  const position = positionAtEnd(taken.positions);
 
   const { data, error } = await supabase
     .from("goal_items")
@@ -853,7 +992,7 @@ async function runAddGoalItem(
     .select("id")
     .single();
   if (error || !data) {
-    return failed(action, "I could not add that milestone. Try again.");
+    return failed(action, "I could not add that sub-goal. Try again.");
   }
   return {
     action,
@@ -862,6 +1001,46 @@ async function runAddGoalItem(
     goalId: goal.id,
     itemId: String((data as Row).id),
   };
+}
+
+async function runAddGoalItems(
+  supabase: Sb,
+  action: Extract<BoardChatAction, { type: "add_goal_items" }>,
+  opts: ExecuteBoardChatOptions,
+): Promise<BoardChatActionResult> {
+  const goal = await findGoal(supabase, opts.userId, action.goalId);
+  if (!goal) return failed(action, "That goal was not found.");
+
+  const taken = await goalItemPositions(supabase, opts.userId, goal.id);
+  if (!taken.ok) {
+    return failed(action, "I could not add those sub-goals. Try again.");
+  }
+  const positions = taken.positions;
+  const now = new Date().toISOString();
+  let added = 0;
+  for (const title of action.items) {
+    const position = positionAtEnd(positions);
+    const { error } = await supabase.from("goal_items").insert({
+      goal_id: goal.id,
+      owner_id: opts.userId,
+      title,
+      status: "not_started",
+      position,
+      status_changed_at: now,
+    });
+    if (error) break;
+    positions.push(position);
+    added += 1;
+  }
+  if (added === 0) {
+    return failed(action, "I could not add those sub-goals. Try again.");
+  }
+  const missing = action.items.length - added;
+  let message = `Added ${added} sub-goal${added === 1 ? "" : "s"} to goal “${goal.title}”`;
+  if (missing > 0) {
+    message += ` · ${missing} sub-goal${missing === 1 ? " was" : "s were"} not added`;
+  }
+  return { action, status: "applied", message, goalId: goal.id };
 }
 
 async function runUpdateGoalItem(
@@ -873,10 +1052,10 @@ async function runUpdateGoalItem(
     action.status !== undefined &&
     !GOAL_ITEM_STATUSES.includes(action.status)
   ) {
-    return failed(action, "That milestone status is not valid.");
+    return failed(action, "That sub-goal status is not valid.");
   }
   const item = await findGoalItem(supabase, opts.userId, action.itemId);
-  if (!item) return failed(action, "That milestone was not found.");
+  if (!item) return failed(action, "That sub-goal was not found.");
 
   const patch: Row = {};
   if (action.title !== undefined) patch.title = action.title;
@@ -897,15 +1076,15 @@ async function runUpdateGoalItem(
     .select("id")
     .maybeSingle();
   if (error) {
-    return failed(action, "I could not update that milestone. Try again.");
+    return failed(action, "I could not update that sub-goal. Try again.");
   }
-  if (!data) return failed(action, "That milestone changed elsewhere. Try again.");
+  if (!data) return failed(action, "That sub-goal changed elsewhere. Try again.");
 
   let message: string;
   if (action.title !== undefined && action.status !== undefined) {
     message = `Updated “${action.title}” · ${GOAL_ITEM_STATUS_LABEL[action.status]}`;
   } else if (action.title !== undefined) {
-    message = `Renamed milestone to “${action.title}”`;
+    message = `Renamed sub-goal to “${action.title}”`;
   } else {
     message = `Marked “${item.title}” as ${GOAL_ITEM_STATUS_LABEL[action.status!]}`;
   }
@@ -930,7 +1109,7 @@ async function runDeleteGoal(
     return {
       action,
       status: "needs_confirm",
-      message: `Delete goal “${goal.title}” and its milestones?`,
+      message: `Delete goal “${goal.title}” and its sub-goals?`,
       goalId: goal.id,
     };
   }
@@ -956,13 +1135,13 @@ async function runDeleteGoalItem(
   opts: ExecuteBoardChatOptions,
 ): Promise<BoardChatActionResult> {
   const item = await findGoalItem(supabase, opts.userId, action.itemId);
-  if (!item) return failed(action, "That milestone was not found.");
+  if (!item) return failed(action, "That sub-goal was not found.");
 
   if (!opts.confirmDelete) {
     return {
       action,
       status: "needs_confirm",
-      message: `Delete milestone “${item.title}”?`,
+      message: `Delete sub-goal “${item.title}”?`,
       goalId: item.goalId,
       itemId: item.id,
     };
@@ -974,13 +1153,13 @@ async function runDeleteGoalItem(
     .eq("owner_id", opts.userId)
     .eq("id", item.id);
   if (error) {
-    return failed(action, "I could not delete that milestone. Try again.");
+    return failed(action, "I could not delete that sub-goal. Try again.");
   }
 
   return {
     action,
     status: "applied",
-    message: `Deleted milestone “${item.title}”`,
+    message: `Deleted sub-goal “${item.title}”`,
     goalId: item.goalId,
     itemId: item.id,
   };
@@ -1010,6 +1189,8 @@ export async function executeBoardChatAction(
       return runUpdateGoal(supabase, action, opts);
     case "add_goal_item":
       return runAddGoalItem(supabase, action, opts);
+    case "add_goal_items":
+      return runAddGoalItems(supabase, action, opts);
     case "update_goal_item":
       return runUpdateGoalItem(supabase, action, opts);
     case "delete_goal":

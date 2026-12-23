@@ -79,6 +79,7 @@ import {
 } from "@/features/goals/types";
 import { positionBetween, positionForReorder } from "@/features/board/position";
 import { linkTaskToItem } from "@/features/board/api";
+import { BoardChat } from "@/features/board/board-chat";
 import { ownerClock } from "@/lib/clock";
 import type { GoalItemRow as DbGoalItem, ProfileRow } from "@/types/database";
 import { useAi } from "@/components/ai/ai-provider";
@@ -529,6 +530,7 @@ export function GoalDetailView({ goalId }: { goalId: string }) {
   async function refresh() {
     await queryClient.invalidateQueries({ queryKey: ["goal-detail", goalId] });
     await queryClient.invalidateQueries({ queryKey: ["goals-overview"] });
+    await queryClient.invalidateQueries({ queryKey: ["tasks"] });
   }
 
   async function onBulkInsert() {
@@ -872,12 +874,28 @@ export function GoalDetailView({ goalId }: { goalId: string }) {
   if (error || !data) {
     return (
       <>
-        <p className="text-destructive" role="alert">
-          Could not load goal.
-        </p>
-        <Button type="button" onClick={() => void refetch()}>
-          Retry
-        </Button>
+        {error ? (
+          <>
+            <p className="text-destructive" role="alert">
+              Could not load goal.
+            </p>
+            <Button type="button" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground">
+              This goal no longer exists.
+            </p>
+            <Link
+              href="/goals"
+              className="mt-2 inline-flex text-sm font-medium underline underline-offset-4"
+            >
+              Back to goals
+            </Link>
+          </>
+        )}
       </>
     );
   }
@@ -1254,6 +1272,13 @@ export function GoalDetailView({ goalId }: { goalId: string }) {
           if (!itemEditSaving) setItemEdit(null);
         }}
         onSave={() => void saveItemEdit()}
+      />
+
+      <BoardChat
+        scope="goals"
+        currentGoalId={goalId}
+        currentGoalLabel={goal.title}
+        onTasksChanged={() => void refresh()}
       />
     </section>
   );

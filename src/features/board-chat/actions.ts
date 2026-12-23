@@ -11,6 +11,7 @@ import {
 import {
   BOARD_CHAT_ACTION_TYPES,
   type BoardChatAction,
+  type GoalCustomFieldInput,
   type NewTaskFields,
   type RefAliases,
 } from "./types";
@@ -26,6 +27,9 @@ export const MAX_GOAL_NOTES = 2000;
 export const MAX_GOAL_CATEGORY = 60;
 export const MAX_GOAL_UNIT = 40;
 export const MAX_GOAL_ITEMS = 30;
+export const MAX_GOAL_CUSTOM_FIELDS = 20;
+export const MAX_GOAL_FIELD_LABEL = 60;
+export const MAX_GOAL_FIELD_VALUE = 500;
 const MAX_AMOUNT_MAJOR = 1_000_000_000_000;
 
 const UUID_RE =
@@ -161,6 +165,49 @@ function parseUnit(value: unknown): string | null | undefined {
   const unit = value.trim();
   if (unit.length > MAX_GOAL_UNIT) return undefined;
   return unit ? unit : null;
+}
+
+/** undefined = not given, null = invalid, array = valid fields ([] clears). */
+function parseGoalCustomFields(
+  value: unknown,
+): GoalCustomFieldInput[] | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return [];
+  if (!Array.isArray(value) || value.length > MAX_GOAL_CUSTOM_FIELDS) return null;
+  const fields: GoalCustomFieldInput[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return null;
+    const label =
+      typeof entry.label === "string"
+        ? entry.label.trim().replace(/\s+/g, " ")
+        : "";
+    if (!label || label.length > MAX_GOAL_FIELD_LABEL) return null;
+    const rawValue = entry.value;
+    const text =
+      typeof rawValue === "string"
+        ? rawValue.trim()
+        : typeof rawValue === "number" || typeof rawValue === "boolean"
+          ? String(rawValue)
+          : "";
+    if (text.length > MAX_GOAL_FIELD_VALUE) return null;
+    fields.push({ label, value: text });
+  }
+  return fields;
+}
+
+function parseTargetValue(value: unknown): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  const numeric =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? Number(value.trim())
+        : Number.NaN;
+  if (!Number.isFinite(numeric) || numeric < 0 || numeric > MAX_AMOUNT_MAJOR) {
+    return undefined;
+  }
+  return numeric;
 }
 
 type OptionalMonth = { ok: true; value: string | null | undefined } | { ok: false };
@@ -566,22 +613,18 @@ export function parseBoardChatAction(
     if (raw.targetValue === null) {
       targetValue = null;
     } else if (raw.targetValue !== undefined && raw.targetValue !== "") {
-      const numeric =
-        typeof raw.targetValue === "number"
-          ? raw.targetValue
-          : typeof raw.targetValue === "string"
-            ? Number(raw.targetValue.trim())
-            : Number.NaN;
-      if (!Number.isFinite(numeric) || numeric < 0 || numeric > MAX_AMOUNT_MAJOR) {
-        return { ok: false };
-      }
-      targetValue = numeric;
+      const parsedValue = parseTargetValue(raw.targetValue);
+      if (parsedValue == null) return { ok: false };
+      targetValue = parsedValue;
     }
 
     const unit = parseUnit(raw.unit);
     if (raw.unit !== undefined && raw.unit !== null && raw.unit !== "" && unit === undefined) {
       return { ok: false };
     }
+
+    const customFields = parseGoalCustomFields(raw.customFields);
+    if (customFields === null) return { ok: false };
 
     let items: string[] | undefined;
     if (raw.items !== undefined && raw.items !== null) {
@@ -613,6 +656,7 @@ export function parseBoardChatAction(
         ...(cadence !== undefined ? { cadence } : {}),
         ...(targetValue !== undefined ? { targetValue } : {}),
         ...(unit !== undefined ? { unit } : {}),
+        ...(customFields !== undefined ? { customFields } : {}),
         ...(items !== undefined ? { items } : {}),
       },
     };
@@ -662,6 +706,64 @@ export function parseBoardChatAction(
       action.categoryLabel = label;
       hasField = true;
     }
+    if (raw.startDate !== undefined) {
+      const startDate = parseLocalDate(raw.startDate);
+      if (!startDate.ok) return { ok: false };
+      action.startDate = startDate.value ?? null;
+      hasField = true;
+    }
+    if (raw.currency !== undefined) {
+      if (raw.currency !== "PKR" && raw.currency !== "USD") return { ok: false };
+      action.currency = raw.currency;
+      hasField = true;
+    }
+    if (raw.targetAmount !== undefined) {
+      const minor = parseAmountMinor(raw.targetAmount);
+      if (minor === null || minor <= 0n) return { ok: false };
+      action.targetMinor = minor.toString();
+      hasField = true;
+    }
+    if (raw.openingAmount !== undefined) {
+      const minor = parseAmountMinor(raw.openingAmount);
+      if (minor === null) return { ok: false };
+      action.openingMinor = minor.toString();
+      hasField = true;
+    }
+    if (raw.cadence !== undefined) {
+      if (
+        typeof raw.cadence !== "string" ||
+        !(GOAL_CADENCES as readonly string[]).includes(raw.cadence)
+      ) {
+        return { ok: false };
+      }
+      action.cadence = raw.cadence as GoalCadence;
+      hasField = true;
+    }
+    if (raw.targetValue !== undefined) {
+      const targetValue = parseTargetValue(raw.targetValue);
+      if (targetValue === undefined) return { ok: false };
+      action.targetValue = targetValue;
+      hasField = true;
+    }
+    if (raw.unit !== undefined) {
+      const unit = parseUnit(raw.unit);
+      if (unit === undefined && raw.unit !== null && raw.unit !== "") {
+        return { ok: false };
+      }
+      action.unit = unit ?? null;
+      hasField = true;
+    }
+    if (raw.archived !== undefined) {
+      if (typeof raw.archived !== "boolean") return { ok: false };
+      action.archived = raw.archived;
+      hasField = true;
+    }
+    if (raw.customFields !== undefined) {
+      const customFields = parseGoalCustomFields(raw.customFields);
+      if (customFields === null) return { ok: false };
+      action.customFields = customFields ?? [];
+      hasField = true;
+    }
     if (!hasField) return { ok: false };
     return { ok: true, action };
   }
@@ -673,6 +775,27 @@ export function parseBoardChatAction(
     return {
       ok: true,
       action: { type: "add_goal_item", goalId: raw.goalId, title },
+    };
+  }
+
+  if (type === "add_goal_items") {
+    if (!isRef(raw.goalId, "goals", allowAliases)) return { ok: false };
+    if (
+      !Array.isArray(raw.items) ||
+      raw.items.length === 0 ||
+      raw.items.length > MAX_GOAL_ITEMS
+    ) {
+      return { ok: false };
+    }
+    const items: string[] = [];
+    for (const entry of raw.items) {
+      const title = parseTitle(entry);
+      if (!title) return { ok: false };
+      items.push(title);
+    }
+    return {
+      ok: true,
+      action: { type: "add_goal_items", goalId: raw.goalId, items },
     };
   }
 
@@ -764,6 +887,7 @@ export function resolveActionRefs(
   if (
     action.type === "update_goal" ||
     action.type === "add_goal_item" ||
+    action.type === "add_goal_items" ||
     action.type === "delete_goal"
   ) {
     const goalId = resolveRef(action.goalId, "goals", aliases);
@@ -782,10 +906,12 @@ export function resolveActionRefs(
 export function parseActionList(
   entries: unknown[],
   aliases: RefAliases = EMPTY_ALIASES,
+  opts: { allowedTypes?: readonly string[] } = {},
 ): {
   actions: BoardChatAction[];
   rejected: number;
 } {
+  const allowed = opts.allowedTypes ? new Set<string>(opts.allowedTypes) : null;
   const actions: BoardChatAction[] = [];
   let rejected = 0;
   for (const entry of entries) {
@@ -795,6 +921,10 @@ export function parseActionList(
     }
     const parsed = parseBoardChatAction(entry);
     if (!parsed.ok) {
+      rejected += 1;
+      continue;
+    }
+    if (allowed && !allowed.has(parsed.action.type)) {
       rejected += 1;
       continue;
     }

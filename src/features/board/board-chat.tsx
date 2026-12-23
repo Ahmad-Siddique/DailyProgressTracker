@@ -27,13 +27,58 @@ const ERROR_COPY: Record<string, string> = {
   invalid_request: "That message was not valid.",
 };
 
-const STARTERS = [
-  { label: "Add a task", prompt: "Add a task: " },
-  { label: "New goal", prompt: "Create a goal to " },
-  { label: "New board", prompt: "Create a board called " },
-  { label: "Move a task", prompt: "Move " },
-  { label: "Plan my day", prompt: "Help me plan my day." },
-];
+export type BoardChatScope = "board" | "goals";
+
+type ChatCopy = {
+  buttonLabel: string;
+  dialogLabel: string;
+  title: string;
+  inputLabel: string;
+  inputId: string;
+  greeting: string;
+  placeholder: string;
+  fallbackSubtitle: string;
+  starters: Array<{ label: string; prompt: string }>;
+};
+
+const SCOPE_COPY: Record<BoardChatScope, ChatCopy> = {
+  board: {
+    buttonLabel: "Ask board assistant",
+    dialogLabel: "Board assistant",
+    title: "Board assistant",
+    inputLabel: "Message the board assistant",
+    inputId: "board-chat-input",
+    greeting: "Tell me what to change, or brainstorm with me.",
+    placeholder:
+      'Try "add buy milk to Weekend" or "create a goal to read 12 books"',
+    fallbackSubtitle: "Your tasks and boards",
+    starters: [
+      { label: "Add a task", prompt: "Add a task: " },
+      { label: "New goal", prompt: "Create a goal to " },
+      { label: "New board", prompt: "Create a board called " },
+      { label: "Move a task", prompt: "Move " },
+      { label: "Plan my day", prompt: "Help me plan my day." },
+    ],
+  },
+  goals: {
+    buttonLabel: "Ask goals assistant",
+    dialogLabel: "Goals assistant",
+    title: "Goals assistant",
+    inputLabel: "Message the goals assistant",
+    inputId: "goals-chat-input",
+    greeting: "Tell me what goal or sub-goal to create, change or delete.",
+    placeholder:
+      'Try "create a money goal to save 50,000 for a laptop" or "break my Rust goal into sub-goals"',
+    fallbackSubtitle: "Your goals and sub-goals",
+    starters: [
+      { label: "New goal", prompt: "Create a goal to " },
+      { label: "Plan sub-goals", prompt: "Break this goal into sub-goals: " },
+      { label: "Add sub-goals", prompt: "Add sub-goals to " },
+      { label: "Update a goal", prompt: "Update my goal: " },
+      { label: "Delete a goal", prompt: "Delete my goal " },
+    ],
+  },
+};
 
 type UserMessage = { id: string; role: "user"; text: string };
 type AssistantMessage = {
@@ -179,7 +224,10 @@ function ActionCard({
     !!result.boardId &&
     result.boardId !== currentBoardId;
   const showGoalLink =
-    interactive && status === "applied" && !!result.goalId;
+    interactive &&
+    status === "applied" &&
+    !!result.goalId &&
+    result.action.type !== "delete_goal";
 
   return (
     <div
@@ -319,18 +367,25 @@ function AssistantBubble({
 }
 
 export function BoardChat({
-  boards,
-  currentBoardId,
+  boards = [],
+  currentBoardId = null,
   currentMonth,
-  onSelectBoard,
+  scope = "board",
+  currentGoalId = null,
+  currentGoalLabel = null,
+  onSelectBoard = () => {},
   onTasksChanged,
 }: {
-  boards: Board[];
-  currentBoardId: string | null;
+  boards?: Board[];
+  currentBoardId?: string | null;
   currentMonth?: string | null;
-  onSelectBoard: (boardId: string) => void;
+  scope?: BoardChatScope;
+  currentGoalId?: string | null;
+  currentGoalLabel?: string | null;
+  onSelectBoard?: (boardId: string) => void;
   onTasksChanged: () => void;
 }) {
+  const copy = SCOPE_COPY[scope];
   const [open, setOpen] = React.useState(false);
   const [draft, setDraft] = React.useState("");
   const [messages, setMessages] = React.useState<ChatMessage[]>([]);
@@ -356,6 +411,14 @@ export function BoardChat({
     [boards],
   );
   const currentBoard = activeBoards.find((board) => board.id === currentBoardId) ?? null;
+  const subtitle =
+    scope === "goals"
+      ? currentGoalLabel
+        ? `Looking at ${currentGoalLabel}`
+        : copy.fallbackSubtitle
+      : currentBoard
+        ? `Looking at ${currentBoard.emoji} ${currentBoard.name}`
+        : copy.fallbackSubtitle;
 
   const nextId = React.useCallback(() => {
     seq.current += 1;
@@ -438,8 +501,10 @@ export function BoardChat({
         body: JSON.stringify({
           kind: "message",
           text,
-          currentBoardId,
+          scope,
+          currentBoardId: scope === "board" ? currentBoardId : null,
           currentMonth: currentMonth ?? null,
+          currentGoalId: scope === "goals" ? currentGoalId : null,
           history,
         }),
         signal: controller.signal,
@@ -563,7 +628,11 @@ export function BoardChat({
                   message:
                     entry.action.type === "delete_task"
                       ? "Cancelled. The task was not deleted."
-                      : "Cancelled. Nothing was deleted.",
+                      : entry.action.type === "delete_goal"
+                        ? "Cancelled. The goal was not deleted."
+                        : entry.action.type === "delete_goal_item"
+                          ? "Cancelled. The sub-goal was not deleted."
+                          : "Cancelled. Nothing was deleted.",
                 }
               : entry,
           ),
@@ -580,7 +649,7 @@ export function BoardChat({
         type="button"
         aria-expanded={open}
         aria-controls="board-chat-panel"
-        aria-label="Ask board assistant"
+        aria-label={copy.buttonLabel}
         onClick={() => setOpen((value) => !value)}
         className="fixed bottom-[calc(var(--db-tabbar-height)+env(safe-area-inset-bottom)+4rem)] right-4 z-40 inline-flex min-h-11 items-center gap-2 rounded-full border border-border/80 bg-card/95 px-4 text-sm font-medium shadow-premium backdrop-blur-md transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-premium-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.98] md:bottom-8 md:right-36"
       >
@@ -606,7 +675,7 @@ export function BoardChat({
               id="board-chat-panel"
               role="dialog"
               aria-modal={mobileLayout ? true : undefined}
-              aria-label="Board assistant"
+              aria-label={copy.dialogLabel}
               tabIndex={-1}
               className={cn(
                 "fixed z-[80] flex min-h-0 flex-col overflow-hidden border border-border/80 bg-card/95 shadow-premium outline-none backdrop-blur-xl",
@@ -626,12 +695,10 @@ export function BoardChat({
               <div className="flex items-center justify-between gap-2 border-b border-border/80 px-4 py-3">
                 <div className="min-w-0">
                   <h2 className="font-display text-base font-semibold tracking-tight">
-                    Board assistant
+                    {copy.title}
                   </h2>
                   <p className="truncate text-xs text-muted-foreground">
-                    {currentBoard
-                      ? `Looking at ${currentBoard.emoji} ${currentBoard.name}`
-                      : "Your tasks and boards"}
+                    {subtitle}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -669,11 +736,9 @@ export function BoardChat({
               >
                 {!hasConversation ? (
                   <div>
-                    <p className="text-muted-foreground">
-                      Tell me what to change, or brainstorm with me.
-                    </p>
+                    <p className="text-muted-foreground">{copy.greeting}</p>
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {STARTERS.map((starter) => (
+                      {copy.starters.map((starter) => (
                         <button
                           key={starter.label}
                           type="button"
@@ -743,14 +808,14 @@ export function BoardChat({
                     {error}
                   </p>
                 ) : null}
-                <label className="sr-only" htmlFor="board-chat-input">
-                  Message the board assistant
+                <label className="sr-only" htmlFor={copy.inputId}>
+                  {copy.inputLabel}
                 </label>
                 <textarea
-                  id="board-chat-input"
+                  id={copy.inputId}
                   ref={textareaRef}
                   className="db-input min-h-[64px] w-full resize-none text-sm"
-                  placeholder='Try "add buy milk to Weekend" or "create a goal to read 12 books"'
+                  placeholder={copy.placeholder}
                   value={draft}
                   maxLength={2000}
                   onChange={(event) => setDraft(event.target.value)}

@@ -6,6 +6,7 @@ import {
 } from "@/features/ai/limits";
 import { streamOpenRouterChat } from "@/features/ai/openrouter";
 import {
+  isUuid,
   parseActionList,
   parseReply,
   parseResolveBody,
@@ -19,8 +20,20 @@ import {
   executeBoardChatActions,
   resolveBoardChatAction,
 } from "@/features/board-chat/execute";
-import { buildBoardChatSystemPrompt } from "@/features/board-chat/prompt";
-import type { BoardChatHistoryTurn } from "@/features/board-chat/types";
+import {
+  buildGoalsRefAliases,
+  loadGoalsChatContext,
+} from "@/features/board-chat/goals-context";
+import {
+  buildBoardChatSystemPrompt,
+  buildGoalsChatSystemPrompt,
+} from "@/features/board-chat/prompt";
+import {
+  GOAL_CHAT_ACTION_TYPES,
+  type BoardChatHistoryTurn,
+  type BoardChatScope,
+  type RefAliases,
+} from "@/features/board-chat/types";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -41,7 +54,7 @@ function sse(data: unknown): string {
 // A reply that says it will make a change but sent no action block. The free
 // model does this now and then, so the route asks once more for the block.
 const PROMISED_CHANGE_RE =
-  /\b(?:i'?ll|i will|let me|i'?m going to|i am going to|i'?ve|i have|done)\b[^.!?\n]{0,80}\b(?:creat(?:e|ed)|add(?:ed)?|updat(?:e|ed)|renam(?:e|ed)|delet(?:e|ed)|remov(?:e|ed)|mov(?:e|ed)|mark(?:ed)?|set|chang(?:e|ed)|put|schedul(?:e|ed)|sav(?:e|ed)|mad(?:e)?)\b/i;
+  /\b(?:i'?ll|i will|let me|i'?m going to|i am going to|i'?ve|i have|done)\b[^.!?\n]{0,80}\b(?:creat(?:e|ed)|add(?:ed)?|updat(?:e|ed)|renam(?:e|ed)|delet(?:e|ed)|remov(?:e|ed)|mov(?:e|ed)|mark(?:ed)?|set|chang(?:e|ed)|put|schedul(?:e|ed)|sav(?:e|ed)|mad(?:e)?|break|split|archiv(?:e|ed)|restor(?:e|ed))\b/i;
 const ACTION_RETRY_PROMPT =
   "You promised a change above but sent no action block. If the owner asked for that change, reply with ONLY the fenced action block now. If no change was asked for, or a needed detail is missing, reply with exactly NONE.";
 
@@ -140,6 +153,27 @@ export async function POST(req: Request) {
       ? rawMonth
       : null;
 
+  const rawScope = body.scope;
+  if (
+    rawScope !== undefined &&
+    rawScope !== null &&
+    rawScope !== "board" &&
+    rawScope !== "goals"
+  ) {
+    return sseError("invalid_request", 400);
+  }
+  const scope: BoardChatScope = rawScope === "goals" ? "goals" : "board";
+  const rawGoal = body.currentGoalId;
+  if (
+    rawGoal !== undefined &&
+    rawGoal !== null &&
+    typeof rawGoal !== "string"
+  ) {
+    return sseError("invalid_request", 400);
+  }
+  const currentGoalId =
+    scope === "goals" && isUuid(rawGoal) ? rawGoal : null;
+
   if (!allowBoardChat(user.id)) {
     return sseError("rate_limited", 429);
   }
@@ -147,16 +181,33 @@ export async function POST(req: Request) {
     return sseError("busy", 409);
   }
 
-  const loaded = await loadBoardChatContext(
-    supabase,
-    user.id,
-    currentBoardId,
-    new Date(),
-    currentMonth,
-  );
-  if (!loaded) {
-    releaseBoardChat(user.id);
-    return sseError("context_inconsistent", 400);
+  let systemPrompt: string;
+  let aliases: RefAliases;
+  let allowedTypes: readonly string[] | undefined;
+  if (scope === "goals") {
+    const loaded = await loadGoalsChatContext(
+      supabase,
+      user.id,
+      currentGoalId,
+      new Date(),
+    );
+    systemPrompt = buildGoalsChatSystemPrompt(loaded.document);
+    aliases = buildGoalsRefAliases(loaded.document);
+    allowedTypes = GOAL_CHAT_ACTION_TYPES;
+  } else {
+    const loaded = await loadBoardChatContext(
+      supabase,
+      user.id,
+      currentBoardId,
+      new Date(),
+      currentMonth,
+    );
+    if (!loaded) {
+      releaseBoardChat(user.id);
+      return sseError("context_inconsistent", 400);
+    }
+    systemPrompt = buildBoardChatSystemPrompt(loaded.document);
+    aliases = buildRefAliases(loaded.document);
   }
 
   const encoder = new TextEncoder();
@@ -170,7 +221,7 @@ export async function POST(req: Request) {
       };
       try {
         const result = await streamOpenRouterChat({
-          system: buildBoardChatSystemPrompt(loaded.document),
+          system: systemPrompt,
           userMessages: [
             ...history,
             { role: "user", content: text },
@@ -219,7 +270,7 @@ export async function POST(req: Request) {
         ) {
           let retryReply = "";
           const retry = await streamOpenRouterChat({
-            system: buildBoardChatSystemPrompt(loaded.document),
+            system: systemPrompt,
             userMessages: [
               ...history,
               { role: "user", content: text },
@@ -246,9 +297,11 @@ export async function POST(req: Request) {
         if (actionEntries.length > 0) {
           // The model uses short ref ids (b1, t1, g1, i1_1). Map them back to
           // the owner's UUIDs from this request's context before anything runs.
+          // The goals scope accepts goal and sub-goal actions only.
           const { actions, rejected: invalidCount } = parseActionList(
             actionEntries,
-            buildRefAliases(loaded.document),
+            aliases,
+            { allowedTypes },
           );
           rejected = invalidCount;
           if (actions.length > 0) {

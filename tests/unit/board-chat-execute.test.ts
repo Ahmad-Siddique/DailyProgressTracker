@@ -35,6 +35,8 @@ const TASK_DONE = "33333333-3333-4333-8333-333333333333";
 const TASK_OTHER = "44444444-4444-4444-8444-444444444444";
 const GOAL_A = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const GOAL_OTHER = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const GOAL_MONEY = "77777777-7777-4777-8777-777777777777";
+const GOAL_HABIT = "88888888-8888-4888-8888-888888888888";
 const ITEM_1 = "55555555-5555-4555-8555-555555555555";
 const ITEM_OTHER = "66666666-6666-4666-8666-666666666666";
 
@@ -857,7 +859,7 @@ describe("board chat boards and goals", () => {
       { userId: USER },
     );
     expect(result.status).toBe("applied");
-    expect(result.message).toBe("Created goal “Learn Rust” with 2 milestones");
+    expect(result.message).toBe("Created goal “Learn Rust” with 2 sub-goals");
     expect(result.goalId).toBeTruthy();
     const goal = db.goals.find((row) => row.id === result.goalId);
     expect(goal).toMatchObject({
@@ -919,7 +921,13 @@ describe("board chat boards and goals", () => {
 
     const habit = await executeBoardChatAction(
       supabase,
-      { type: "create_goal", title: "Read daily", goalType: "habit", targetValue: 1 },
+      {
+        type: "create_goal",
+        title: "Read daily",
+        goalType: "habit",
+        targetValue: 1,
+        unit: "pages",
+      },
       { userId: USER },
     );
     expect(habit.status).toBe("applied");
@@ -927,6 +935,7 @@ describe("board chat boards and goals", () => {
       goal_type: "habit",
       cadence: "daily",
       target_value: 1,
+      unit: "pages",
     });
 
     const noCategory = await executeBoardChatAction(
@@ -1020,7 +1029,7 @@ describe("board chat boards and goals", () => {
       { userId: USER },
     );
     expect(renamed.status).toBe("applied");
-    expect(renamed.message).toBe("Renamed milestone to “Plan the work”");
+    expect(renamed.message).toBe("Renamed sub-goal to “Plan the work”");
 
     const badStatus = await executeBoardChatAction(
       supabase,
@@ -1048,7 +1057,7 @@ describe("board chat boards and goals", () => {
       userId: USER,
     });
     expect(proposed.status).toBe("needs_confirm");
-    expect(proposed.message).toBe("Delete goal “Ship Dayboard” and its milestones?");
+    expect(proposed.message).toBe("Delete goal “Ship Dayboard” and its sub-goals?");
     expect(db.goals.some((row) => row.id === GOAL_A)).toBe(true);
 
     const confirmed = await resolveBoardChatAction(supabase, USER, deleteGoal, null);
@@ -1072,5 +1081,217 @@ describe("board chat boards and goals", () => {
     );
     expect(badBoard.status).toBe("failed");
     expect(badBoard.message).toBe("That change does not use a board.");
+
+    const itemProposed = await executeBoardChatAction(
+      supabase,
+      { type: "delete_goal_item", itemId: ITEM_1 },
+      { userId: USER },
+    );
+    expect(itemProposed.status).toBe("needs_confirm");
+    expect(itemProposed.message).toBe("Delete sub-goal “Draft plan”?");
+    expect(db.goalItems.some((row) => row.id === ITEM_1)).toBe(true);
+    const itemDeleted = await resolveBoardChatAction(
+      supabase,
+      USER,
+      { type: "delete_goal_item", itemId: ITEM_1 },
+      null,
+    );
+    expect(itemDeleted.status).toBe("applied");
+    expect(itemDeleted.message).toBe("Deleted sub-goal “Draft plan”");
+    expect(db.goalItems.some((row) => row.id === ITEM_1)).toBe(false);
+  });
+
+  it("updates every goal field and archives or restores", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    db.goals.push(
+      {
+        id: GOAL_MONEY,
+        owner_id: USER,
+        title: "New bike",
+        goal_type: "money",
+        currency: "PKR",
+        target_minor: "12000000",
+        opening_minor: "50050",
+        cadence: "monthly",
+        notes: null,
+        deadline_date: null,
+        start_date: null,
+        priority: null,
+        category_label: null,
+        target_value: null,
+        unit: null,
+        archived_at: null,
+        position: "o",
+        version: 1,
+      },
+      {
+        id: GOAL_HABIT,
+        owner_id: USER,
+        title: "Read daily",
+        goal_type: "habit",
+        currency: null,
+        target_minor: null,
+        opening_minor: "0",
+        cadence: "daily",
+        notes: null,
+        deadline_date: null,
+        start_date: null,
+        priority: null,
+        category_label: null,
+        target_value: 1,
+        unit: null,
+        archived_at: null,
+        position: "p",
+        version: 1,
+      },
+    );
+
+    const updated = await executeBoardChatAction(
+      supabase,
+      {
+        type: "update_goal",
+        goalId: GOAL_MONEY,
+        title: "New laptop",
+        notes: "Save every week",
+        deadlineDate: "2027-06-30",
+        startDate: "2027-01-01",
+        currency: "USD",
+        targetMinor: "20000000",
+        openingMinor: "100000",
+        cadence: "weekly",
+        customFields: [{ label: "Store", value: "Apple" }],
+      },
+      { userId: USER },
+    );
+    expect(updated.status).toBe("applied");
+    expect(updated.message).toBe("Updated goal “New laptop”");
+    expect(db.goals.find((row) => row.id === GOAL_MONEY)).toMatchObject({
+      title: "New laptop",
+      notes: "Save every week",
+      deadline_date: "2027-06-30",
+      start_date: "2027-01-01",
+      currency: "USD",
+      target_minor: "20000000",
+      opening_minor: "100000",
+      cadence: "weekly",
+      custom_fields: [
+        { id: "chat-field-1", label: "Store", type: "text", value: "Apple" },
+      ],
+      version: 2,
+    });
+
+    const habit = await executeBoardChatAction(
+      supabase,
+      {
+        type: "update_goal",
+        goalId: GOAL_HABIT,
+        cadence: "weekly",
+        targetValue: 3,
+        unit: "pages",
+      },
+      { userId: USER },
+    );
+    expect(habit.status).toBe("applied");
+    expect(db.goals.find((row) => row.id === GOAL_HABIT)).toMatchObject({
+      cadence: "weekly",
+      target_value: 3,
+      unit: "pages",
+    });
+
+    const monthlyHabit = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal", goalId: GOAL_HABIT, cadence: "monthly" },
+      { userId: USER },
+    );
+    expect(monthlyHabit.status).toBe("failed");
+    expect(monthlyHabit.message).toBe("A habit cadence is daily or weekly.");
+
+    const wrongTarget = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal", goalId: GOAL_A, targetMinor: "100" },
+      { userId: USER },
+    );
+    expect(wrongTarget.status).toBe("failed");
+    expect(wrongTarget.message).toBe("A target amount is for money goals only.");
+
+    const wrongPriority = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal", goalId: GOAL_MONEY, priority: "high" },
+      { userId: USER },
+    );
+    expect(wrongPriority.status).toBe("failed");
+    expect(wrongPriority.message).toBe("Priority is for project goals only.");
+
+    const wrongUnit = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal", goalId: GOAL_A, unit: "kg" },
+      { userId: USER },
+    );
+    expect(wrongUnit.status).toBe("failed");
+    expect(wrongUnit.message).toBe("A unit is for habit, learning and health goals only.");
+
+    const wrongCategory = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal", goalId: GOAL_A, categoryLabel: "Business" },
+      { userId: USER },
+    );
+    expect(wrongCategory.status).toBe("failed");
+    expect(wrongCategory.message).toBe("A category name is for custom goals only.");
+
+    const archived = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal", goalId: GOAL_A, archived: true },
+      { userId: USER },
+    );
+    expect(archived.status).toBe("applied");
+    expect(archived.message).toBe("Archived goal “Ship Dayboard”");
+    expect(typeof db.goals.find((row) => row.id === GOAL_A)?.archived_at).toBe(
+      "string",
+    );
+
+    const restored = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal", goalId: GOAL_A, archived: false },
+      { userId: USER },
+    );
+    expect(restored.status).toBe("applied");
+    expect(restored.message).toBe("Restored goal “Ship Dayboard”");
+    expect(db.goals.find((row) => row.id === GOAL_A)?.archived_at).toBeNull();
+  });
+
+  it("adds several sub-goals to one goal and blocks foreign goals", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const added = await executeBoardChatAction(
+      supabase,
+      {
+        type: "add_goal_items",
+        goalId: GOAL_A,
+        items: ["Write tests", "Deploy the app"],
+      },
+      { userId: USER },
+    );
+    expect(added.status).toBe("applied");
+    expect(added.message).toBe("Added 2 sub-goals to goal “Ship Dayboard”");
+    expect(added.goalId).toBe(GOAL_A);
+    const items = db.goalItems.filter(
+      (row) => row.goal_id === GOAL_A && row.owner_id === USER,
+    );
+    expect(items.map((row) => row.title)).toEqual([
+      "Draft plan",
+      "Write tests",
+      "Deploy the app",
+    ]);
+    expect(items[1]).toMatchObject({ status: "not_started", position: "mz" });
+    expect(items[2]).toMatchObject({ status: "not_started", position: "mzz" });
+
+    const foreign = await executeBoardChatAction(
+      supabase,
+      { type: "add_goal_items", goalId: GOAL_OTHER, items: ["Sneak"] },
+      { userId: USER },
+    );
+    expect(foreign.status).toBe("failed");
+    expect(db.goalItems.some((row) => row.title === "Sneak")).toBe(false);
   });
 });
