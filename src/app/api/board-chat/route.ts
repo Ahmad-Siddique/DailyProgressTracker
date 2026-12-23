@@ -17,9 +17,13 @@ import {
   loadBoardChatContext,
 } from "@/features/board-chat/context";
 import {
-  executeBoardChatActions,
+  executeBoardChatAction,
   resolveBoardChatAction,
 } from "@/features/board-chat/execute";
+import {
+  parseUndoPayload,
+  undoBoardChatAction,
+} from "@/features/board-chat/undo";
 import {
   buildGoalsRefAliases,
   loadGoalsChatContext,
@@ -114,6 +118,18 @@ export async function POST(req: Request) {
   }
   if (!isRecord(body)) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  if (body.kind === "undo") {
+    if (!allowBoardChat(user.id)) {
+      return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+    }
+    const undo = parseUndoPayload(body.undo);
+    if (!undo) {
+      return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    }
+    const result = await undoBoardChatAction(supabase, user.id, undo);
+    return NextResponse.json({ result });
   }
 
   if (body.kind === "resolve") {
@@ -223,6 +239,7 @@ export async function POST(req: Request) {
         controller.enqueue(encoder.encode(sse(data)));
       };
       try {
+        enqueue({ type: "stage", stage: "thinking" });
         const result = await streamOpenRouterChat({
           system: systemPrompt,
           userMessages: [
@@ -266,6 +283,7 @@ export async function POST(req: Request) {
         // Ask once more for the block alone; its text is dropped and only a
         // validated action runs.
         const askForBlock = async (prompt: string) => {
+          enqueue({ type: "stage", stage: "checking" });
           let retryReply = "";
           const retry = await streamOpenRouterChat({
             system: systemPrompt,
@@ -329,12 +347,11 @@ export async function POST(req: Request) {
           const { actions } = parsedList;
           rejected = parsedList.rejected;
           if (actions.length > 0) {
-            const results = await executeBoardChatActions(
-              supabase,
-              actions,
-              { userId: user.id },
-            );
-            for (const actionResult of results) {
+            enqueue({ type: "stage", stage: "applying", count: actions.length });
+            for (const action of actions) {
+              const actionResult = await executeBoardChatAction(supabase, action, {
+                userId: user.id,
+              });
               enqueue({ type: "action", result: actionResult });
             }
             if (!invalidActionBlock && rejected === 0) {

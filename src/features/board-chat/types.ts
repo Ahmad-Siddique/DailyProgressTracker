@@ -214,7 +214,66 @@ export type BoardChatActionStatus =
   | "needs_confirm"
   | "failed"
   /** Client-only: the owner dismissed a confirmation card. */
-  | "cancelled";
+  | "cancelled"
+  /** The owner pressed Undo on an applied change. */
+  | "undone";
+
+/** One before -> after line shown on an update card. */
+export type BoardChatActionChange = {
+  label: string;
+  from: string;
+  to: string;
+};
+
+export type UndoTable =
+  | "tasks"
+  | "boards"
+  | "goals"
+  | "goal_items"
+  | "goal_entries";
+
+export type UndoValue =
+  | string
+  | number
+  | boolean
+  | null
+  | number[]
+  | Record<string, unknown>[];
+
+/**
+ * Short-lived data that lets the owner undo one applied action. The client
+ * sends it back to /api/board-chat with kind "undo"; the server checks every
+ * field again and only touches rows owned by the signed-in owner.
+ */
+export type BoardChatActionUndo =
+  | {
+      kind: "remove";
+      table: "tasks" | "boards" | "goals" | "goal_items";
+      ids: string[];
+    }
+  | {
+      kind: "restore";
+      rows: Array<{ table: UndoTable; row: Record<string, UndoValue> }>;
+      relink?: Array<{ taskId: string; itemId: string }>;
+    }
+  | {
+      kind: "columns";
+      table: "tasks" | "boards" | "goals" | "goal_items";
+      id: string;
+      previous: Record<string, UndoValue>;
+    }
+  | {
+      kind: "move_task";
+      taskId: string;
+      boardId: string;
+      status: TaskStatus;
+      position: string;
+    };
+
+export type BoardChatUndoResult = {
+  status: "undone" | "failed";
+  message: string;
+};
 
 export type BoardChatActionResult = {
   action: BoardChatAction;
@@ -225,6 +284,16 @@ export type BoardChatActionResult = {
   boardName?: string | null;
   goalId?: string;
   itemId?: string;
+  /** Ids of every sub-goal one add_goal_items action created. */
+  itemIds?: string[];
+  /** Before -> after lines for an update or a move. */
+  changes?: BoardChatActionChange[];
+  /** Extra lines shown inside a confirmation or result card. */
+  details?: string[];
+  /** Present on applied actions that can be undone for a few seconds. */
+  undo?: BoardChatActionUndo;
+  /** Client-only: when the Undo button stops working (epoch ms). */
+  undoExpiresAt?: number;
 };
 
 export type BoardChatHistoryTurn = {

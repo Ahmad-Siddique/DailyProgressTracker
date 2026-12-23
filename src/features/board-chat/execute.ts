@@ -15,11 +15,14 @@ import {
   type GoalType,
 } from "@/features/goals/types";
 import { ownerClock } from "@/lib/clock";
+import { formatMoneyAmount } from "@/features/goals/money";
 import type {
   BoardChatAction,
+  BoardChatActionChange,
   BoardChatActionResult,
   GoalCustomFieldInput,
   NewTaskFields,
+  UndoValue,
 } from "./types";
 
 type Sb = SupabaseClient;
@@ -54,6 +57,7 @@ type TaskInfo = {
   status: TaskStatus;
   boardId: string;
   month: string | null;
+  position: string;
   version: number;
   localDate: string | null;
   startTime: string | null;
@@ -78,6 +82,7 @@ type GoalInfo = {
   targetValue: number | null;
   unit: string | null;
   archivedAt: string | null;
+  customFields: unknown[];
   version: number;
 };
 
@@ -86,6 +91,7 @@ type GoalItemInfo = {
   title: string;
   status: GoalItemStatus;
   goalId: string;
+  statusChangedAt: string;
   version: number;
 };
 
@@ -105,6 +111,181 @@ function failed(
   extra: Partial<BoardChatActionResult> = {},
 ): BoardChatActionResult {
   return { action, status: "failed", message, ...extra };
+}
+
+function yesNo(value: boolean | null | undefined): string {
+  return value ? "Yes" : "No";
+}
+
+function noneIfEmpty(value: string | null | undefined): string {
+  return value == null || value === "" ? "None" : value;
+}
+
+function clip(value: string, max = 48): string {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+function priorityText(value: string | null): string {
+  return value ? value[0]!.toUpperCase() + value.slice(1) : "None";
+}
+
+function cadenceText(value: string | null): string {
+  return value ? value[0]!.toUpperCase() + value.slice(1) : "None";
+}
+
+function timeText(value: string | null): string {
+  return value ? value.slice(0, 5) : "None";
+}
+
+function daysText(days: number[]): string {
+  if (days.length === 0) return "None";
+  const names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  return days.map((day) => names[day - 1] ?? String(day)).join(", ");
+}
+
+function moneyText(minor: string | null, currency: string | null): string {
+  if (minor == null) return "None";
+  try {
+    const amount = BigInt(minor);
+    return formatMoneyAmount(
+      amount,
+      currency === "USD" ? "USD" : "PKR",
+    );
+  } catch {
+    return minor;
+  }
+}
+
+function customFieldsText(fields: unknown): string {
+  if (!Array.isArray(fields) || fields.length === 0) return "None";
+  const parts = fields.map((field) => {
+    if (field && typeof field === "object") {
+      const row = field as Row;
+      return `${String(row.label ?? "")}: ${String(row.value ?? "")}`;
+    }
+    return String(field);
+  });
+  return clip(parts.join(", "), 64);
+}
+
+function diff(
+  label: string,
+  from: string,
+  to: string,
+): BoardChatActionChange | null {
+  return from === to ? null : { label, from, to };
+}
+
+function changeList(
+  entries: Array<BoardChatActionChange | null>,
+): BoardChatActionChange[] {
+  return entries.filter((entry): entry is BoardChatActionChange => entry != null);
+}
+
+function jsonArray(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (entry): entry is Record<string, unknown> =>
+      entry !== null && typeof entry === "object" && !Array.isArray(entry),
+  );
+}
+
+function snapshotTaskRow(row: Row): Record<string, UndoValue> {
+  return {
+    id: String(row.id),
+    board_id: String(row.board_id),
+    title: String(row.title),
+    notes: row.notes != null ? String(row.notes) : null,
+    status: String(row.status ?? "backlog"),
+    priority: row.priority != null ? String(row.priority) : null,
+    mandatory: row.mandatory === true,
+    local_date: row.local_date != null ? String(row.local_date) : null,
+    start_time: row.start_time != null ? String(row.start_time) : null,
+    end_time: row.end_time != null ? String(row.end_time) : null,
+    goal_item_id: row.goal_item_id != null ? String(row.goal_item_id) : null,
+    month: row.month != null ? String(row.month) : null,
+    position: String(row.position ?? "m"),
+    completed_at: row.completed_at != null ? String(row.completed_at) : null,
+    recurrence_template_id:
+      row.recurrence_template_id != null
+        ? String(row.recurrence_template_id)
+        : null,
+    recurrence_date:
+      row.recurrence_date != null ? String(row.recurrence_date) : null,
+    detached: row.detached === true,
+    client_id: row.client_id != null ? String(row.client_id) : null,
+    version: Number(row.version ?? 1),
+  };
+}
+
+function snapshotGoalRow(row: Row): Record<string, UndoValue> {
+  return {
+    id: String(row.id),
+    title: String(row.title),
+    notes: row.notes != null ? String(row.notes) : null,
+    deadline_date: row.deadline_date != null ? String(row.deadline_date) : null,
+    archived_at: row.archived_at != null ? String(row.archived_at) : null,
+    position: String(row.position ?? "m"),
+    version: Number(row.version ?? 1),
+    goal_type: normalizeGoalType(row.goal_type),
+    category_label:
+      row.category_label != null ? String(row.category_label) : null,
+    currency: row.currency != null ? String(row.currency) : null,
+    target_minor: row.target_minor != null ? String(row.target_minor) : null,
+    opening_minor: String(row.opening_minor ?? "0"),
+    cadence: row.cadence != null ? String(row.cadence) : null,
+    start_date: row.start_date != null ? String(row.start_date) : null,
+    target_value: row.target_value != null ? Number(row.target_value) : null,
+    unit: row.unit != null ? String(row.unit) : null,
+    priority: row.priority != null ? String(row.priority) : null,
+    custom_fields: jsonArray(row.custom_fields),
+  };
+}
+
+function snapshotGoalItemRow(row: Row): Record<string, UndoValue> {
+  return {
+    id: String(row.id),
+    goal_id: String(row.goal_id),
+    title: String(row.title),
+    status: String(row.status ?? "not_started"),
+    position: String(row.position ?? "m"),
+    status_changed_at: String(
+      row.status_changed_at ?? new Date(0).toISOString(),
+    ),
+    version: Number(row.version ?? 1),
+  };
+}
+
+function snapshotGoalEntryRow(row: Row): Record<string, UndoValue> {
+  return {
+    id: String(row.id),
+    goal_id: String(row.goal_id),
+    kind: String(row.kind ?? "contribution"),
+    amount_minor: row.amount_minor != null ? String(row.amount_minor) : null,
+    quantity: row.quantity != null ? Number(row.quantity) : null,
+    occurred_on: String(row.occurred_on ?? ""),
+    note: row.note != null ? String(row.note) : null,
+    version: Number(row.version ?? 1),
+  };
+}
+
+async function linkedTaskLinks(
+  supabase: Sb,
+  userId: string,
+  itemIds: string[],
+): Promise<Array<{ taskId: string; itemId: string }>> {
+  if (itemIds.length === 0) return [];
+  const { data } = await supabase
+    .from("tasks")
+    .select("id, goal_item_id")
+    .eq("owner_id", userId)
+    .in("goal_item_id", itemIds);
+  return ((data ?? []) as Row[])
+    .filter((row) => row.goal_item_id != null)
+    .map((row) => ({
+      taskId: String(row.id),
+      itemId: String(row.goal_item_id),
+    }));
 }
 
 async function listActiveBoards(supabase: Sb, userId: string): Promise<BoardInfo[]> {
@@ -145,7 +326,7 @@ async function findTask(
   const { data } = await supabase
     .from("tasks")
     .select(
-      "id, title, status, board_id, month, version, local_date, start_time, end_time, notes, mandatory",
+      "id, title, status, board_id, month, position, version, local_date, start_time, end_time, notes, mandatory",
     )
     .eq("owner_id", userId)
     .eq("id", taskId)
@@ -158,6 +339,7 @@ async function findTask(
     status: row.status as TaskStatus,
     boardId: String(row.board_id),
     month: row.month ? String(row.month) : null,
+    position: String(row.position ?? "m"),
     version: Number(row.version ?? 1),
     localDate: row.local_date ? String(row.local_date) : null,
     startTime: row.start_time ? String(row.start_time) : null,
@@ -175,7 +357,7 @@ async function findGoal(
   const { data } = await supabase
     .from("goals")
     .select(
-      "id, title, goal_type, notes, deadline_date, start_date, priority, category_label, currency, target_minor, opening_minor, cadence, target_value, unit, archived_at, version",
+      "id, title, goal_type, notes, deadline_date, start_date, priority, category_label, currency, target_minor, opening_minor, cadence, target_value, unit, archived_at, custom_fields, version",
     )
     .eq("owner_id", userId)
     .eq("id", goalId)
@@ -199,6 +381,7 @@ async function findGoal(
     targetValue: row.target_value != null ? Number(row.target_value) : null,
     unit: row.unit ? String(row.unit) : null,
     archivedAt: row.archived_at ? String(row.archived_at) : null,
+    customFields: Array.isArray(row.custom_fields) ? row.custom_fields : [],
     version: Number(row.version ?? 1),
   };
 }
@@ -225,7 +408,7 @@ async function findGoalItem(
 ): Promise<GoalItemInfo | null> {
   const { data } = await supabase
     .from("goal_items")
-    .select("id, title, status, goal_id, version")
+    .select("id, title, status, goal_id, status_changed_at, version")
     .eq("owner_id", userId)
     .eq("id", itemId)
     .maybeSingle();
@@ -236,6 +419,9 @@ async function findGoalItem(
     title: String(row.title),
     status: row.status as GoalItemStatus,
     goalId: String(row.goal_id),
+    statusChangedAt: row.status_changed_at
+      ? String(row.status_changed_at)
+      : new Date(0).toISOString(),
     version: Number(row.version ?? 1),
   };
 }
@@ -369,6 +555,15 @@ async function runCreate(
     taskId: inserted.taskId,
     boardId: target.id,
     boardName: target.name,
+    ...(inserted.taskId
+      ? {
+          undo: {
+            kind: "remove" as const,
+            table: "tasks" as const,
+            ids: [inserted.taskId],
+          },
+        }
+      : {}),
   };
 }
 
@@ -412,6 +607,44 @@ async function runUpdate(
   const timeProblem = timeError(effDate ?? null, effStart, effEnd);
   if (timeProblem) return failed(action, timeProblem);
 
+  const previous: Record<string, UndoValue> = {};
+  for (const key of Object.keys(patch)) {
+    if (key === "title") previous.title = task.title;
+    else if (key === "notes") previous.notes = task.notes;
+    else if (key === "month") previous.month = task.month;
+    else if (key === "local_date") previous.local_date = task.localDate;
+    else if (key === "start_time") previous.start_time = task.startTime;
+    else if (key === "end_time") previous.end_time = task.endTime;
+    else if (key === "mandatory") previous.mandatory = task.mandatory;
+  }
+  const changes = changeList([
+    action.title !== undefined
+      ? diff("Title", clip(task.title), clip(action.title))
+      : null,
+    action.notes !== undefined
+      ? diff("Notes", clip(noneIfEmpty(task.notes), 40), clip(noneIfEmpty(action.notes), 40))
+      : null,
+    action.month !== undefined
+      ? diff(
+          "Month",
+          task.month ? monthLabel(task.month) : "None",
+          patch.month ? monthLabel(String(patch.month)) : "None",
+        )
+      : null,
+    action.localDate !== undefined
+      ? diff("Date", noneIfEmpty(task.localDate), noneIfEmpty(action.localDate))
+      : null,
+    action.startTime !== undefined
+      ? diff("Start", timeText(task.startTime), timeText(action.startTime))
+      : null,
+    action.endTime !== undefined
+      ? diff("End", timeText(task.endTime), timeText(action.endTime))
+      : null,
+    action.mandatory !== undefined
+      ? diff("Mandatory", yesNo(task.mandatory), yesNo(action.mandatory))
+      : null,
+  ]);
+
   const { data, error } = await supabase
     .from("tasks")
     .update({ ...patch, version: task.version + 1 })
@@ -430,6 +663,13 @@ async function runUpdate(
     message: `Updated “${action.title ?? task.title}”`,
     taskId: task.id,
     boardId: task.boardId,
+    ...(changes.length > 0 ? { changes } : {}),
+    undo: {
+      kind: "columns",
+      table: "tasks",
+      id: task.id,
+      previous,
+    },
   };
 }
 
@@ -454,9 +694,10 @@ async function runMove(
     );
   }
 
+  let boards: BoardInfo[] | null = null;
   let targetBoard: BoardInfo | null = null;
   if (boardChanged) {
-    const boards = await listActiveBoards(supabase, opts.userId);
+    boards = await listActiveBoards(supabase, opts.userId);
     targetBoard = boards.find((board) => board.id === targetBoardId) ?? null;
     if (!targetBoard) return failed(action, "That board was not found.");
   }
@@ -507,6 +748,20 @@ async function runMove(
     message = `Moved “${task.title}” to ${STATUS_LABEL[targetStatus]}`;
   }
 
+  const sourceBoard = boards?.find((board) => board.id === task.boardId) ?? null;
+  const changes = changeList([
+    statusChanged
+      ? diff("Status", STATUS_LABEL[task.status], STATUS_LABEL[targetStatus])
+      : null,
+    boardChanged && targetBoard
+      ? diff(
+          "Board",
+          sourceBoard ? boardLabel(sourceBoard) : "Another board",
+          boardLabel(targetBoard),
+        )
+      : null,
+  ]);
+
   return {
     action,
     status: "applied",
@@ -514,6 +769,14 @@ async function runMove(
     taskId: task.id,
     boardId: targetBoardId,
     boardName: targetBoard?.name ?? null,
+    ...(changes.length > 0 ? { changes } : {}),
+    undo: {
+      kind: "move_task",
+      taskId: task.id,
+      boardId: task.boardId,
+      status: task.status,
+      position: task.position,
+    },
   };
 }
 
@@ -534,6 +797,14 @@ async function runDelete(
     };
   }
 
+  const { data: snapshot } = await supabase
+    .from("tasks")
+    .select("*")
+    .eq("owner_id", opts.userId)
+    .eq("id", task.id)
+    .maybeSingle();
+  if (!snapshot) return failed(action, "That task was not found.");
+
   const { error } = await supabase
     .from("tasks")
     .delete()
@@ -546,6 +817,10 @@ async function runDelete(
     status: "applied",
     message: `Deleted “${task.title}”`,
     taskId: task.id,
+    undo: {
+      kind: "restore",
+      rows: [{ table: "tasks", row: snapshotTaskRow(snapshot as Row) }],
+    },
   };
 }
 
@@ -661,6 +936,7 @@ async function runCreateBoard(
     message,
     boardId,
     boardName: name,
+    undo: { kind: "remove", table: "boards", ids: [boardId] },
   };
 }
 
@@ -709,6 +985,24 @@ async function runUpdateBoard(
     return failed(action, "I did not find anything to change.");
   }
 
+  const previous: Record<string, UndoValue> = {};
+  if ("name" in patch) previous.name = board.name;
+  if ("emoji" in patch) previous.emoji = board.emoji;
+  if ("color" in patch) previous.color = board.color;
+  if ("days" in patch) previous.days = board.days;
+  if ("follows_day" in patch) previous.follows_day = board.followsDay;
+  const changes = changeList([
+    nextName !== undefined ? diff("Name", clip(board.name), clip(nextName)) : null,
+    action.emoji !== undefined ? diff("Emoji", board.emoji, action.emoji) : null,
+    action.color !== undefined ? diff("Color", board.color, action.color) : null,
+    action.days !== undefined
+      ? diff("Days", daysText(board.days), daysText(action.days))
+      : null,
+    action.followsDay !== undefined
+      ? diff("Follows day", yesNo(board.followsDay), yesNo(action.followsDay))
+      : null,
+  ]);
+
   const { data, error } = await supabase
     .from("boards")
     .update({ ...patch, version: board.version + 1 })
@@ -728,6 +1022,13 @@ async function runUpdateBoard(
     message: `Updated board ${emoji} ${name}`,
     boardId: board.id,
     boardName: name,
+    ...(changes.length > 0 ? { changes } : {}),
+    undo: {
+      kind: "columns",
+      table: "boards",
+      id: board.id,
+      previous,
+    },
   };
 }
 
@@ -854,7 +1155,13 @@ async function runCreateGoal(
     addedItems > 0
       ? `Created goal “${action.title}” with ${addedItems} sub-goal${addedItems === 1 ? "" : "s"}`
       : `Created goal “${action.title}”`;
-  return { action, status: "applied", message, goalId };
+  return {
+    action,
+    status: "applied",
+    message,
+    goalId,
+    undo: { kind: "remove", table: "goals", ids: [goalId] },
+  };
 }
 
 function goalTypeError(action: BoardChatAction, message: string) {
@@ -951,12 +1258,91 @@ async function runUpdateGoal(
   if (action.customFields !== undefined) {
     patch.custom_fields = customFieldsFromChat(action.customFields) ?? [];
   }
-  if (action.archived !== undefined) {
+    if (action.archived !== undefined) {
     patch.archived_at = action.archived ? new Date().toISOString() : null;
   }
   if (Object.keys(patch).length === 0) {
     return failed(action, "I did not find anything to change.");
   }
+
+  const previous: Record<string, UndoValue> = {};
+  for (const key of Object.keys(patch)) {
+    if (key === "title") previous.title = goal.title;
+    else if (key === "notes") previous.notes = goal.notes;
+    else if (key === "deadline_date") previous.deadline_date = goal.deadlineDate;
+    else if (key === "start_date") previous.start_date = goal.startDate;
+    else if (key === "priority") previous.priority = goal.priority;
+    else if (key === "category_label") previous.category_label = goal.categoryLabel;
+    else if (key === "currency") previous.currency = goal.currency;
+    else if (key === "target_minor") previous.target_minor = goal.targetMinor;
+    else if (key === "opening_minor") previous.opening_minor = goal.openingMinor;
+    else if (key === "cadence") previous.cadence = goal.cadence;
+    else if (key === "target_value") previous.target_value = goal.targetValue;
+    else if (key === "unit") previous.unit = goal.unit;
+    else if (key === "custom_fields") previous.custom_fields = jsonArray(goal.customFields);
+    else if (key === "archived_at") previous.archived_at = goal.archivedAt;
+  }
+  const nextCurrency = action.currency ?? goal.currency;
+  const changes = changeList([
+    action.title !== undefined
+      ? diff("Title", clip(goal.title), clip(action.title))
+      : null,
+    action.notes !== undefined
+      ? diff("Notes", clip(noneIfEmpty(goal.notes), 40), clip(noneIfEmpty(action.notes), 40))
+      : null,
+    action.deadlineDate !== undefined
+      ? diff("Deadline", noneIfEmpty(goal.deadlineDate), noneIfEmpty(action.deadlineDate))
+      : null,
+    action.startDate !== undefined
+      ? diff("Start date", noneIfEmpty(goal.startDate), noneIfEmpty(action.startDate))
+      : null,
+    action.priority !== undefined
+      ? diff("Priority", priorityText(goal.priority), priorityText(action.priority ?? null))
+      : null,
+    action.categoryLabel !== undefined
+      ? diff("Category", noneIfEmpty(goal.categoryLabel), noneIfEmpty(action.categoryLabel))
+      : null,
+    action.currency !== undefined
+      ? diff("Currency", noneIfEmpty(goal.currency), noneIfEmpty(action.currency))
+      : null,
+    action.targetMinor !== undefined
+      ? diff(
+          "Target",
+          moneyText(goal.targetMinor, goal.currency),
+          moneyText(action.targetMinor, nextCurrency),
+        )
+      : null,
+    action.openingMinor !== undefined
+      ? diff(
+          "Saved so far",
+          moneyText(goal.openingMinor, goal.currency),
+          moneyText(action.openingMinor, nextCurrency),
+        )
+      : null,
+    action.cadence !== undefined
+      ? diff("Cadence", cadenceText(goal.cadence), cadenceText(action.cadence))
+      : null,
+    action.targetValue !== undefined
+      ? diff(
+          "Target value",
+          goal.targetValue != null ? String(goal.targetValue) : "None",
+          action.targetValue != null ? String(action.targetValue) : "None",
+        )
+      : null,
+    action.unit !== undefined
+      ? diff("Unit", noneIfEmpty(goal.unit), noneIfEmpty(action.unit))
+      : null,
+    action.customFields !== undefined
+      ? diff(
+          "Custom fields",
+          customFieldsText(goal.customFields),
+          customFieldsText(patch.custom_fields),
+        )
+      : null,
+    action.archived !== undefined
+      ? diff("Archived", yesNo(goal.archivedAt != null), yesNo(action.archived))
+      : null,
+  ]);
 
   const { data, error } = await supabase
     .from("goals")
@@ -976,7 +1362,19 @@ async function runUpdateGoal(
       ? `Archived goal “${goal.title}”`
       : `Restored goal “${goal.title}”`;
   }
-  return { action, status: "applied", message, goalId: goal.id };
+  return {
+    action,
+    status: "applied",
+    message,
+    goalId: goal.id,
+    ...(changes.length > 0 ? { changes } : {}),
+    undo: {
+      kind: "columns",
+      table: "goals",
+      id: goal.id,
+      previous,
+    },
+  };
 }
 
 async function goalItemPositions(
@@ -1025,12 +1423,14 @@ async function runAddGoalItem(
   if (error || !data) {
     return failed(action, "I could not add that sub-goal. Try again.");
   }
+  const itemId = String((data as Row).id);
   return {
     action,
     status: "applied",
     message: `Added “${action.title}” to goal “${goal.title}”`,
     goalId: goal.id,
-    itemId: String((data as Row).id),
+    itemId,
+    undo: { kind: "remove", table: "goal_items", ids: [itemId] },
   };
 }
 
@@ -1053,12 +1453,33 @@ async function runAddGoalItems(
     taken.positions,
     new Date().toISOString(),
   );
-  const { error } = await supabase.from("goal_items").insert(rows);
+  const { data: inserted, error } = await supabase
+    .from("goal_items")
+    .insert(rows)
+    .select("id");
   if (error) {
     return failed(action, "I could not add those sub-goals. Try again.");
   }
+  const itemIds = ((inserted ?? []) as Row[])
+    .map((row) => String(row.id))
+    .filter(Boolean);
   const message = `Added ${rows.length} sub-goal${rows.length === 1 ? "" : "s"} to goal “${goal.title}”`;
-  return { action, status: "applied", message, goalId: goal.id };
+  return {
+    action,
+    status: "applied",
+    message,
+    goalId: goal.id,
+    ...(itemIds.length > 0
+      ? {
+          itemIds,
+          undo: {
+            kind: "remove" as const,
+            table: "goal_items" as const,
+            ids: itemIds,
+          },
+        }
+      : {}),
+  };
 }
 
 async function runUpdateGoalItem(
@@ -1084,6 +1505,25 @@ async function runUpdateGoalItem(
   if (Object.keys(patch).length === 0) {
     return failed(action, "I did not find anything to change.");
   }
+
+  const previous: Record<string, UndoValue> = {};
+  if (action.title !== undefined) previous.title = item.title;
+  if (action.status !== undefined) {
+    previous.status = item.status;
+    previous.status_changed_at = item.statusChangedAt;
+  }
+  const changes = changeList([
+    action.title !== undefined
+      ? diff("Title", clip(item.title), clip(action.title))
+      : null,
+    action.status !== undefined
+      ? diff(
+          "Status",
+          GOAL_ITEM_STATUS_LABEL[item.status],
+          GOAL_ITEM_STATUS_LABEL[action.status],
+        )
+      : null,
+  ]);
 
   const { data, error } = await supabase
     .from("goal_items")
@@ -1112,6 +1552,13 @@ async function runUpdateGoalItem(
     message,
     goalId: item.goalId,
     itemId: item.id,
+    ...(changes.length > 0 ? { changes } : {}),
+    undo: {
+      kind: "columns",
+      table: "goal_items",
+      id: item.id,
+      previous,
+    },
   };
 }
 
@@ -1124,13 +1571,63 @@ async function runDeleteGoal(
   if (!goal) return failed(action, "That goal was not found.");
 
   if (!opts.confirmDelete) {
+    const { data: previewRows } = await supabase
+      .from("goal_items")
+      .select("title")
+      .eq("owner_id", opts.userId)
+      .eq("goal_id", goal.id)
+      .order("position", { ascending: true });
+    const titles = ((previewRows ?? []) as Row[])
+      .map((row) => String(row.title ?? ""))
+      .filter(Boolean);
+    const details: string[] = [];
+    if (titles.length > 0) {
+      details.push(
+        `This also removes ${titles.length} sub-goal${titles.length === 1 ? "" : "s"}.`,
+      );
+      const shown = titles.slice(0, 4).join(", ");
+      details.push(
+        `Sub-goals: ${shown}${titles.length > 4 ? ` and ${titles.length - 4} more` : ""}`,
+      );
+    } else {
+      details.push("This goal has no sub-goals.");
+    }
+    if (goal.goalType === "money" || goal.goalType === "habit") {
+      details.push("Its tracking history is removed too.");
+    }
     return {
       action,
       status: "needs_confirm",
       message: `Delete goal “${goal.title}” and its sub-goals?`,
       goalId: goal.id,
+      details,
     };
   }
+
+  const { data: goalRow } = await supabase
+    .from("goals")
+    .select("*")
+    .eq("owner_id", opts.userId)
+    .eq("id", goal.id)
+    .maybeSingle();
+  if (!goalRow) return failed(action, "That goal was not found.");
+  const { data: itemRows } = await supabase
+    .from("goal_items")
+    .select("*")
+    .eq("owner_id", opts.userId)
+    .eq("goal_id", goal.id)
+    .order("position", { ascending: true });
+  const { data: entryRows } = await supabase
+    .from("goal_entries")
+    .select("*")
+    .eq("owner_id", opts.userId)
+    .eq("goal_id", goal.id);
+  const items = (itemRows ?? []) as Row[];
+  const links = await linkedTaskLinks(
+    supabase,
+    opts.userId,
+    items.map((row) => String(row.id)),
+  );
 
   const { error } = await supabase
     .from("goals")
@@ -1139,11 +1636,27 @@ async function runDeleteGoal(
     .eq("id", goal.id);
   if (error) return failed(action, "I could not delete that goal. Try again.");
 
+  const restoreRows: Array<{
+    table: "goals" | "goal_items" | "goal_entries";
+    row: Record<string, UndoValue>;
+  }> = [{ table: "goals", row: snapshotGoalRow(goalRow as Row) }];
+  for (const row of items) {
+    restoreRows.push({ table: "goal_items", row: snapshotGoalItemRow(row) });
+  }
+  for (const row of (entryRows ?? []) as Row[]) {
+    restoreRows.push({ table: "goal_entries", row: snapshotGoalEntryRow(row) });
+  }
+
   return {
     action,
     status: "applied",
     message: `Deleted goal “${goal.title}”`,
     goalId: goal.id,
+    undo: {
+      kind: "restore",
+      rows: restoreRows,
+      ...(links.length > 0 ? { relink: links } : {}),
+    },
   };
 }
 
@@ -1156,14 +1669,25 @@ async function runDeleteGoalItem(
   if (!item) return failed(action, "That sub-goal was not found.");
 
   if (!opts.confirmDelete) {
+    const goal = await findGoal(supabase, opts.userId, item.goalId);
     return {
       action,
       status: "needs_confirm",
       message: `Delete sub-goal “${item.title}”?`,
       goalId: item.goalId,
       itemId: item.id,
+      ...(goal ? { details: [`From goal “${goal.title}”`] } : {}),
     };
   }
+
+  const { data: itemRow } = await supabase
+    .from("goal_items")
+    .select("*")
+    .eq("owner_id", opts.userId)
+    .eq("id", item.id)
+    .maybeSingle();
+  if (!itemRow) return failed(action, "That sub-goal was not found.");
+  const links = await linkedTaskLinks(supabase, opts.userId, [item.id]);
 
   const { error } = await supabase
     .from("goal_items")
@@ -1180,6 +1704,11 @@ async function runDeleteGoalItem(
     message: `Deleted sub-goal “${item.title}”`,
     goalId: item.goalId,
     itemId: item.id,
+    undo: {
+      kind: "restore",
+      rows: [{ table: "goal_items", row: snapshotGoalItemRow(itemRow as Row) }],
+      ...(links.length > 0 ? { relink: links } : {}),
+    },
   };
 }
 

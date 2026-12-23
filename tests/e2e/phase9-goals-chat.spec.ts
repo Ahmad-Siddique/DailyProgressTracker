@@ -307,6 +307,18 @@ test.describe("Phase 9 goals assistant", () => {
       await expect(dialog).toBeVisible();
       await expect(dialog.getByText(`Looking at ${title}`)).toBeVisible();
 
+      for (const name of [
+        "Add sub-goals",
+        "Break it down",
+        "Mark next done",
+        "Edit this goal",
+        "Delete this goal",
+      ]) {
+        await expect(dialog.getByRole("button", { name })).toBeVisible();
+      }
+      await dialog.getByRole("button", { name: "Add sub-goals" }).click();
+      await expect(chatInput(page)).toHaveValue("Add sub-goals to this goal: ");
+
       await sendText(page, "Add sub-goals to this goal");
       await expect(dialog.getByText("I see this goal.")).toBeVisible();
       expect(requests[0]).toMatchObject({

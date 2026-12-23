@@ -5,10 +5,17 @@ import {
   executeBoardChatActions,
   resolveBoardChatAction,
 } from "../../src/features/board-chat/execute";
+import { undoBoardChatAction } from "../../src/features/board-chat/undo";
 import type { BoardChatAction } from "../../src/features/board-chat/types";
 
 type Row = Record<string, unknown>;
-type Table = "boards" | "tasks" | "goals" | "goal_items" | "profiles";
+type Table =
+  | "boards"
+  | "tasks"
+  | "goals"
+  | "goal_items"
+  | "goal_entries"
+  | "profiles";
 
 type Filter =
   | { kind: "eq"; col: string; value: unknown }
@@ -20,6 +27,7 @@ type FakeDb = {
   tasks: Row[];
   goals: Row[];
   goalItems: Row[];
+  goalEntries: Row[];
   profiles: Row[];
   rpcCalls: Array<{ name: string; args: Record<string, unknown> }>;
   conflictMoves?: boolean;
@@ -55,10 +63,15 @@ function createFakeSupabase(db: FakeDb) {
     tasks: "task",
     goals: "goal",
     goal_items: "item",
+    goal_entries: "entry",
     profiles: "profile",
   };
   const rowsFor = (table: Table): Row[] =>
-    table === "goal_items" ? db.goalItems : db[table];
+    table === "goal_items"
+      ? db.goalItems
+      : table === "goal_entries"
+        ? db.goalEntries
+        : db[table];
 
   function tableBuilder(table: Table) {
     let op: "select" | "insert" | "update" | "delete" = "select";
@@ -102,6 +115,7 @@ function createFakeSupabase(db: FakeDb) {
           else kept.push(row);
         }
         if (table === "goal_items") db.goalItems = kept;
+        else if (table === "goal_entries") db.goalEntries = kept;
         else db[table] = kept;
       }
       if (mode === "many") return { data: result, error: null };
@@ -320,6 +334,7 @@ function makeDb(): FakeDb {
         status_changed_at: "2026-12-01T00:00:00Z",
       },
     ],
+    goalEntries: [],
     profiles: [{ id: USER, timezone: "Asia/Karachi" }],
     rpcCalls: [],
     idCounter: 0,
@@ -1348,5 +1363,209 @@ describe("board chat boards and goals", () => {
     );
     expect(foreign.status).toBe("failed");
     expect(db.goalItems.some((row) => row.title === "Sneak")).toBe(false);
+  });
+
+  it("shows before and after values and lets the owner undo an update", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const updated = await executeBoardChatAction(
+      supabase,
+      {
+        type: "update_task",
+        taskId: TASK_1,
+        title: "Buy oat milk",
+        mandatory: true,
+      },
+      { userId: USER },
+    );
+    expect(updated.status).toBe("applied");
+    expect(updated.changes).toEqual([
+      { label: "Title", from: "Buy milk", to: "Buy oat milk" },
+      { label: "Mandatory", from: "No", to: "Yes" },
+    ]);
+    expect(updated.undo).toMatchObject({
+      kind: "columns",
+      table: "tasks",
+      id: TASK_1,
+    });
+    const undone = await undoBoardChatAction(supabase, USER, updated.undo!);
+    expect(undone.status).toBe("undone");
+    expect(undone.message).toContain("Undid");
+    expect(db.tasks.find((task) => task.id === TASK_1)).toMatchObject({
+      title: "Buy milk",
+      mandatory: false,
+      version: 4,
+    });
+  });
+
+  it("shows goal and sub-goal changes and restores old values on undo", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const updated = await executeBoardChatAction(
+      supabase,
+      {
+        type: "update_goal",
+        goalId: GOAL_A,
+        title: "Dayboard 2",
+        priority: "high",
+      },
+      { userId: USER },
+    );
+    expect(updated.changes).toEqual([
+      { label: "Title", from: "Ship Dayboard", to: "Dayboard 2" },
+      { label: "Priority", from: "Normal", to: "High" },
+    ]);
+    const undone = await undoBoardChatAction(supabase, USER, updated.undo!);
+    expect(undone.status).toBe("undone");
+    expect(db.goals.find((goal) => goal.id === GOAL_A)).toMatchObject({
+      title: "Ship Dayboard",
+      priority: "normal",
+      version: 3,
+    });
+
+    const marked = await executeBoardChatAction(
+      supabase,
+      { type: "update_goal_item", itemId: ITEM_1, status: "done" },
+      { userId: USER },
+    );
+    expect(marked.changes).toEqual([
+      { label: "Status", from: "In progress", to: "Done" },
+    ]);
+    const undoneItem = await undoBoardChatAction(supabase, USER, marked.undo!);
+    expect(undoneItem.status).toBe("undone");
+    expect(db.goalItems.find((row) => row.id === ITEM_1)).toMatchObject({
+      status: "in_progress",
+      status_changed_at: "2026-12-01T00:00:00Z",
+      version: 4,
+    });
+  });
+
+  it("moves a task back on undo and undoes a created task", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const moved = await executeBoardChatAction(
+      supabase,
+      { type: "move_task", taskId: TASK_1, status: "done" },
+      { userId: USER },
+    );
+    expect(moved.status).toBe("applied");
+    expect(moved.changes).toEqual([
+      { label: "Status", from: "To Do", to: "Done" },
+    ]);
+    const undoneMove = await undoBoardChatAction(supabase, USER, moved.undo!);
+    expect(undoneMove.status).toBe("undone");
+    expect(db.tasks.find((task) => task.id === TASK_1)).toMatchObject({
+      status: "todo",
+      version: 4,
+    });
+
+    const created = await executeBoardChatAction(
+      supabase,
+      { type: "create_task", boardId: BOARD_A, title: "Temp task" },
+      { userId: USER },
+    );
+    expect(created.undo).toMatchObject({ kind: "remove", table: "tasks" });
+    const undoneCreate = await undoBoardChatAction(supabase, USER, created.undo!);
+    expect(undoneCreate.message).toBe("Undid: removed the task.");
+    expect(db.tasks.some((task) => task.id === created.taskId)).toBe(false);
+  });
+
+  it("adds sub-goals with ids and undo removes only those sub-goals", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const added = await executeBoardChatAction(
+      supabase,
+      {
+        type: "add_goal_items",
+        goalId: GOAL_A,
+        items: ["Write tests", "Deploy the app"],
+      },
+      { userId: USER },
+    );
+    expect(added.itemIds).toHaveLength(2);
+    expect(added.undo).toMatchObject({
+      kind: "remove",
+      table: "goal_items",
+      ids: added.itemIds,
+    });
+    const undone = await undoBoardChatAction(supabase, USER, added.undo!);
+    expect(undone.status).toBe("undone");
+    expect(undone.message).toBe("Undid: removed 2 sub-goals.");
+    expect(db.goalItems.some((row) => row.title === "Write tests")).toBe(false);
+    expect(db.goalItems.some((row) => row.id === ITEM_1)).toBe(true);
+  });
+
+  it("shows goal details on the delete card and restores the goal on undo", async () => {
+    const db = makeDb();
+    const entryId = "99999999-9999-4999-8999-999999999999";
+    db.goalEntries.push({
+      id: entryId,
+      owner_id: USER,
+      goal_id: GOAL_A,
+      kind: "check_in",
+      quantity: 1,
+      amount_minor: null,
+      occurred_on: "2026-12-01",
+      note: null,
+      version: 1,
+    });
+    const supabase = createFakeSupabase(db);
+    const deleteGoal: BoardChatAction = { type: "delete_goal", goalId: GOAL_A };
+    const proposed = await executeBoardChatAction(supabase, deleteGoal, {
+      userId: USER,
+    });
+    expect(proposed.status).toBe("needs_confirm");
+    expect(proposed.details).toContain("This also removes 1 sub-goal.");
+    expect(proposed.details?.some((line) => line.includes("Draft plan"))).toBe(
+      true,
+    );
+
+    const confirmed = await resolveBoardChatAction(supabase, USER, deleteGoal, null);
+    expect(confirmed.status).toBe("applied");
+    expect(confirmed.undo).toMatchObject({ kind: "restore" });
+    // The real database removes sub-goals and entries with the goal.
+    db.goalItems = db.goalItems.filter((row) => row.goal_id !== GOAL_A);
+    db.goalEntries = db.goalEntries.filter((row) => row.goal_id !== GOAL_A);
+
+    const undone = await undoBoardChatAction(supabase, USER, confirmed.undo!);
+    expect(undone.status).toBe("undone");
+    expect(undone.message).toContain("restored the goal and its sub-goals");
+    expect(db.goals.find((goal) => goal.id === GOAL_A)?.title).toBe("Ship Dayboard");
+    expect(db.goalItems.some((row) => row.id === ITEM_1)).toBe(true);
+    expect(db.goalEntries.some((row) => row.id === entryId)).toBe(true);
+  });
+
+  it("restores a deleted sub-goal and a deleted task on undo", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const itemProposed = await executeBoardChatAction(
+      supabase,
+      { type: "delete_goal_item", itemId: ITEM_1 },
+      { userId: USER },
+    );
+    expect(itemProposed.details).toEqual(["From goal “Ship Dayboard”"]);
+    const itemDeleted = await resolveBoardChatAction(
+      supabase,
+      USER,
+      { type: "delete_goal_item", itemId: ITEM_1 },
+      null,
+    );
+    const itemUndone = await undoBoardChatAction(supabase, USER, itemDeleted.undo!);
+    expect(itemUndone.status).toBe("undone");
+    expect(
+      db.goalItems.find((row) => row.id === ITEM_1),
+    ).toMatchObject({ title: "Draft plan", status: "in_progress" });
+
+    const taskDeleted = await resolveBoardChatAction(
+      supabase,
+      USER,
+      { type: "delete_task", taskId: TASK_DONE },
+      null,
+    );
+    expect(taskDeleted.status).toBe("applied");
+    const taskUndone = await undoBoardChatAction(supabase, USER, taskDeleted.undo!);
+    expect(taskUndone.status).toBe("undone");
+    expect(taskUndone.message).toBe("Undid: restored the task.");
+    expect(db.tasks.some((task) => task.id === TASK_DONE)).toBe(true);
   });
 });
