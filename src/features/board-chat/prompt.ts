@@ -73,6 +73,8 @@ Allowed types: create_goal, update_goal, add_goal_item, add_goal_items, update_g
 - add_goal_items example: {"type":"add_goal_items","goalId":"g1","items":["Write tests","Deploy the app"]}
 - update_goal_item example: {"type":"update_goal_item","itemId":"i1_2","status":"done"} or {"type":"update_goal_item","itemId":"i1_2","title":"New title"}
 - delete_goal_item example: {"type":"delete_goal_item","itemId":"i1_3"}
+- delete_goal example: {"type":"delete_goal","goalId":"g1"}
+Use the exact keys goalId and itemId, with short ref ids only from the context (g1, i1_2).
 Use at most 20 actions. Do not add an action block for plain chat or brainstorming. Say the app will run the change; never claim it is already done.
 
 GOALS_CONTEXT_JSON

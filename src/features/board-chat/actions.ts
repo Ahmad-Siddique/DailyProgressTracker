@@ -90,8 +90,36 @@ function isAlias(value: string, kind: RefKind): boolean {
 /** Accepts a real UUID, or a short context ref id such as b1 or t12. */
 function isRef(value: unknown, kind: RefKind, allowAliases: boolean): value is string {
   if (typeof value !== "string") return false;
-  if (UUID_RE.test(value)) return true;
-  return allowAliases && isAlias(value, kind);
+  const trimmed = value.trim();
+  if (UUID_RE.test(trimmed)) return true;
+  return allowAliases && isAlias(trimmed, kind);
+}
+
+const GOAL_REF_KEYS = ["goalId", "goal_id", "goal", "id"] as const;
+const ITEM_REF_KEYS = [
+  "itemId",
+  "item_id",
+  "subGoalId",
+  "sub_goal_id",
+  "id",
+] as const;
+
+/**
+ * Reads a ref from the first present key, so small model slips like "id" or
+ * "goal_id" still work. A present but invalid ref returns null.
+ */
+function readRef(
+  raw: Record<string, unknown>,
+  keys: readonly string[],
+  kind: RefKind,
+  allowAliases: boolean,
+): string | null {
+  for (const key of keys) {
+    const value = raw[key];
+    if (typeof value !== "string" || !value.trim()) continue;
+    return isRef(value, kind, allowAliases) ? value.trim() : null;
+  }
+  return null;
 }
 
 function isValidDate(value: string): boolean {
@@ -663,10 +691,11 @@ export function parseBoardChatAction(
   }
 
   if (type === "update_goal") {
-    if (!isRef(raw.goalId, "goals", allowAliases)) return { ok: false };
+    const goalId = readRef(raw, GOAL_REF_KEYS, "goals", allowAliases);
+    if (!goalId) return { ok: false };
     const action: Extract<BoardChatAction, { type: "update_goal" }> = {
       type: "update_goal",
-      goalId: raw.goalId,
+      goalId,
     };
     let hasField = false;
     if (raw.title !== undefined) {
@@ -769,17 +798,19 @@ export function parseBoardChatAction(
   }
 
   if (type === "add_goal_item") {
-    if (!isRef(raw.goalId, "goals", allowAliases)) return { ok: false };
+    const goalId = readRef(raw, GOAL_REF_KEYS, "goals", allowAliases);
+    if (!goalId) return { ok: false };
     const title = parseTitle(raw.title);
     if (!title) return { ok: false };
     return {
       ok: true,
-      action: { type: "add_goal_item", goalId: raw.goalId, title },
+      action: { type: "add_goal_item", goalId, title },
     };
   }
 
   if (type === "add_goal_items") {
-    if (!isRef(raw.goalId, "goals", allowAliases)) return { ok: false };
+    const goalId = readRef(raw, GOAL_REF_KEYS, "goals", allowAliases);
+    if (!goalId) return { ok: false };
     if (
       !Array.isArray(raw.items) ||
       raw.items.length === 0 ||
@@ -795,15 +826,16 @@ export function parseBoardChatAction(
     }
     return {
       ok: true,
-      action: { type: "add_goal_items", goalId: raw.goalId, items },
+      action: { type: "add_goal_items", goalId, items },
     };
   }
 
   if (type === "update_goal_item") {
-    if (!isRef(raw.itemId, "items", allowAliases)) return { ok: false };
+    const itemId = readRef(raw, ITEM_REF_KEYS, "items", allowAliases);
+    if (!itemId) return { ok: false };
     const action: Extract<BoardChatAction, { type: "update_goal_item" }> = {
       type: "update_goal_item",
-      itemId: raw.itemId,
+      itemId,
     };
     let hasField = false;
     if (raw.title !== undefined) {
@@ -823,10 +855,11 @@ export function parseBoardChatAction(
   }
 
   if (type === "delete_goal") {
-    if (!isRef(raw.goalId, "goals", allowAliases)) return { ok: false };
+    const goalId = readRef(raw, GOAL_REF_KEYS, "goals", allowAliases);
+    if (!goalId) return { ok: false };
     const action: Extract<BoardChatAction, { type: "delete_goal" }> = {
       type: "delete_goal",
-      goalId: raw.goalId,
+      goalId,
     };
     if (typeof raw.title === "string" && raw.title.trim()) {
       action.title = raw.title.trim().slice(0, MAX_GOAL_TITLE);
@@ -835,10 +868,11 @@ export function parseBoardChatAction(
   }
 
   // delete_goal_item
-  if (!isRef(raw.itemId, "items", allowAliases)) return { ok: false };
+  const itemId = readRef(raw, ITEM_REF_KEYS, "items", allowAliases);
+  if (!itemId) return { ok: false };
   const action: Extract<BoardChatAction, { type: "delete_goal_item" }> = {
     type: "delete_goal_item",
-    itemId: raw.itemId,
+    itemId,
   };
   if (typeof raw.title === "string" && raw.title.trim()) {
     action.title = raw.title.trim().slice(0, MAX_GOAL_TITLE);
@@ -851,8 +885,9 @@ function resolveRef(
   kind: RefKind,
   aliases: RefAliases,
 ): string | null {
-  if (UUID_RE.test(value)) return value;
-  return aliases[kind][value] ?? null;
+  const trimmed = value.trim();
+  if (UUID_RE.test(trimmed)) return trimmed;
+  return aliases[kind][trimmed] ?? null;
 }
 
 /**

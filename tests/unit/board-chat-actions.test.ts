@@ -593,6 +593,37 @@ describe("board and goal action parsing", () => {
     }
   });
 
+  it("accepts trimmed refs and common alternate goal key names", () => {
+    const aliases = {
+      boards: {},
+      tasks: {},
+      goals: { g1: GOAL_ID, g2: BOARD_ID },
+      items: { i1_1: ITEM_ID },
+    };
+    const parsed = parseActionList(
+      [
+        { type: "delete_goal", id: " g2 " },
+        { type: "update_goal", goal_id: "g1", title: "New title" },
+        { type: "add_goal_items", goal: "g1", items: ["Write tests"] },
+        { type: "update_goal_item", subGoalId: "i1_1", status: "done" },
+        { type: "delete_goal_item", item_id: "i1_1", title: "Read" },
+        // A named-but-invalid ref is rejected even when another key is valid.
+        { type: "delete_goal", goalId: "bad", id: "g1" },
+        { type: "delete_goal_item", itemId: "bad", id: "i1_1" },
+      ],
+      aliases,
+      { allowedTypes: GOAL_CHAT_ACTION_TYPES },
+    );
+    expect(parsed.rejected).toBe(2);
+    expect(parsed.actions).toMatchObject([
+      { type: "delete_goal", goalId: BOARD_ID },
+      { type: "update_goal", goalId: GOAL_ID, title: "New title" },
+      { type: "add_goal_items", goalId: GOAL_ID },
+      { type: "update_goal_item", itemId: ITEM_ID, status: "done" },
+      { type: "delete_goal_item", itemId: ITEM_ID, title: "Read" },
+    ]);
+  });
+
   it("limits the goals scope to goal actions and resolves goal refs", () => {
     const aliases = {
       boards: { b1: BOARD_ID },

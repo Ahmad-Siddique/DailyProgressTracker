@@ -57,6 +57,9 @@ const PROMISED_CHANGE_RE =
   /\b(?:i'?ll|i will|let me|i'?m going to|i am going to|i'?ve|i have|done)\b[^.!?\n]{0,80}\b(?:creat(?:e|ed)|add(?:ed)?|updat(?:e|ed)|renam(?:e|ed)|delet(?:e|ed)|remov(?:e|ed)|mov(?:e|ed)|mark(?:ed)?|set|chang(?:e|ed)|put|schedul(?:e|ed)|sav(?:e|ed)|mad(?:e)?|break|split|archiv(?:e|ed)|restor(?:e|ed))\b/i;
 const ACTION_RETRY_PROMPT =
   "You promised a change above but sent no action block. If the owner asked for that change, reply with ONLY the fenced action block now. If no change was asked for, or a needed detail is missing, reply with exactly NONE.";
+// Every proposed action was rejected by the parser. Ask once for a clean one.
+const ACTION_FIX_PROMPT =
+  'Your action block above was rejected, so nothing ran. Reply with ONLY a corrected fenced action block now. Use exact field names and the short ref ids from the context (for example {"type":"delete_goal","goalId":"g1"} or {"type":"update_goal_item","itemId":"i1_2","status":"done"}). If the request cannot be done, reply with exactly NONE.';
 
 function sseError(code: string, status: number): Response {
   return new Response(sse({ type: "error", code }), {
@@ -260,14 +263,9 @@ export async function POST(req: Request) {
         let actionEntries = parsedReply.actionEntries;
         let invalidActionBlock = parsedReply.invalidActionBlock;
 
-        // The model sometimes answers a change request with only "I'll do it"
-        // and no block. Ask once more for the block alone; its text is dropped
-        // and only a validated action runs.
-        if (
-          actionEntries.length === 0 &&
-          !invalidActionBlock &&
-          PROMISED_CHANGE_RE.test(finalVisible)
-        ) {
+        // Ask once more for the block alone; its text is dropped and only a
+        // validated action runs.
+        const askForBlock = async (prompt: string) => {
           let retryReply = "";
           const retry = await streamOpenRouterChat({
             system: systemPrompt,
@@ -275,7 +273,7 @@ export async function POST(req: Request) {
               ...history,
               { role: "user", content: text },
               { role: "assistant", content: rawReply },
-              { role: "user", content: ACTION_RETRY_PROMPT },
+              { role: "user", content: prompt },
             ],
             onDelta: (delta) => {
               retryReply += delta;
@@ -283,12 +281,22 @@ export async function POST(req: Request) {
             onModel: () => {},
             signal: req.signal,
           });
-          if (retry.ok) {
-            const repaired = parseReply(retryReply);
-            if (repaired.actionEntries.length > 0) {
-              actionEntries = repaired.actionEntries;
-              invalidActionBlock = repaired.invalidActionBlock;
-            }
+          if (!retry.ok) return null;
+          const repaired = parseReply(retryReply);
+          return repaired.actionEntries.length > 0 ? repaired : null;
+        };
+
+        // The model sometimes answers a change request with only "I'll do it"
+        // and no block.
+        if (
+          actionEntries.length === 0 &&
+          !invalidActionBlock &&
+          PROMISED_CHANGE_RE.test(finalVisible)
+        ) {
+          const repaired = await askForBlock(ACTION_RETRY_PROMPT);
+          if (repaired) {
+            actionEntries = repaired.actionEntries;
+            invalidActionBlock = repaired.invalidActionBlock;
           }
         }
 
@@ -298,12 +306,28 @@ export async function POST(req: Request) {
           // The model uses short ref ids (b1, t1, g1, i1_1). Map them back to
           // the owner's UUIDs from this request's context before anything runs.
           // The goals scope accepts goal and sub-goal actions only.
-          const { actions, rejected: invalidCount } = parseActionList(
-            actionEntries,
-            aliases,
-            { allowedTypes },
-          );
-          rejected = invalidCount;
+          let parsedList = parseActionList(actionEntries, aliases, {
+            allowedTypes,
+          });
+          // The free model sometimes sends a malformed action (wrong key or
+          // ref). When nothing can run, ask once for a corrected block.
+          if (parsedList.actions.length === 0) {
+            const repaired = await askForBlock(ACTION_FIX_PROMPT);
+            if (repaired) {
+              const secondList = parseActionList(
+                repaired.actionEntries,
+                aliases,
+                { allowedTypes },
+              );
+              if (secondList.actions.length > 0) {
+                actionEntries = repaired.actionEntries;
+                invalidActionBlock = repaired.invalidActionBlock;
+                parsedList = secondList;
+              }
+            }
+          }
+          const { actions } = parsedList;
+          rejected = parsedList.rejected;
           if (actions.length > 0) {
             const results = await executeBoardChatActions(
               supabase,
@@ -313,9 +337,9 @@ export async function POST(req: Request) {
             for (const actionResult of results) {
               enqueue({ type: "action", result: actionResult });
             }
-          }
-          if (!invalidActionBlock && rejected === 0) {
-            historyBlock = `\`\`\`action\n${JSON.stringify(actionEntries)}\n\`\`\``;
+            if (!invalidActionBlock && rejected === 0) {
+              historyBlock = `\`\`\`action\n${JSON.stringify(actionEntries)}\n\`\`\``;
+            }
           }
         }
         if (invalidActionBlock) {
