@@ -23,6 +23,7 @@ type FakeDb = {
   profiles: Row[];
   rpcCalls: Array<{ name: string; args: Record<string, unknown> }>;
   conflictMoves?: boolean;
+  failGoalItemInsert?: boolean;
   idCounter: number;
 };
 
@@ -61,7 +62,7 @@ function createFakeSupabase(db: FakeDb) {
 
   function tableBuilder(table: Table) {
     let op: "select" | "insert" | "update" | "delete" = "select";
-    let payload: Row = {};
+    let payload: Row | Row[] = {};
     const filters: Filter[] = [];
     let limit: number | null = null;
 
@@ -72,19 +73,26 @@ function createFakeSupabase(db: FakeDb) {
         result = rows.filter((row) => matches(row, filters));
         if (limit != null) result = result.slice(0, limit);
       } else if (op === "insert") {
-        db.idCounter += 1;
-        const row: Row = {
-          id: `${idPrefix[table]}-${db.idCounter}`,
-          version: 1,
-          ...payload,
-        };
-        rows.push(row);
-        result = [row];
+        if (table === "goal_items" && db.failGoalItemInsert) {
+          return { data: null, error: { message: "insert failed" } };
+        }
+        const values = Array.isArray(payload) ? payload : [payload];
+        result = [];
+        for (const value of values) {
+          db.idCounter += 1;
+          const row: Row = {
+            id: `${idPrefix[table]}-${db.idCounter}`,
+            version: 1,
+            ...value,
+          };
+          rows.push(row);
+          result.push(row);
+        }
       } else if (op === "update") {
         result = [];
         for (const row of rows) {
           if (!matches(row, filters)) continue;
-          Object.assign(row, payload);
+          Object.assign(row, payload as Row);
           result.push({ ...row });
         }
       } else {
@@ -110,7 +118,7 @@ function createFakeSupabase(db: FakeDb) {
       select() {
         return builder;
       },
-      insert(value: Row) {
+      insert(value: Row | Row[]) {
         op = "insert";
         payload = value;
         return builder;
@@ -884,6 +892,53 @@ describe("board chat boards and goals", () => {
       version: 1,
     });
     expect(items[1]?.position).toBe("mz");
+  });
+
+  it("creates a habit goal with sub-goals and rolls back when sub-goals fail", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const result = await executeBoardChatAction(
+      supabase,
+      {
+        type: "create_goal",
+        title: "Monthly essentials",
+        goalType: "habit",
+        items: ["Buy power bank", "Buy watch"],
+      },
+      { userId: USER },
+    );
+    expect(result.status).toBe("applied");
+    expect(result.message).toBe(
+      "Created goal “Monthly essentials” with 2 sub-goals",
+    );
+    const items = db.goalItems.filter((row) => row.goal_id === result.goalId);
+    expect(items.map((row) => row.title)).toEqual([
+      "Buy power bank",
+      "Buy watch",
+    ]);
+    expect(items.map((row) => row.position)).toEqual(["m", "mz"]);
+
+    db.failGoalItemInsert = true;
+    const failedCreate = await executeBoardChatAction(
+      supabase,
+      {
+        type: "create_goal",
+        title: "No orphan",
+        goalType: "project",
+        items: ["Step one"],
+      },
+      { userId: USER },
+    );
+    expect(failedCreate.status).toBe("failed");
+    expect(db.goals.some((row) => row.title === "No orphan")).toBe(false);
+
+    const failedAdd = await executeBoardChatAction(
+      supabase,
+      { type: "add_goal_items", goalId: GOAL_A, items: ["One", "Two"] },
+      { userId: USER },
+    );
+    expect(failedAdd.status).toBe("failed");
+    expect(db.goalItems.filter((row) => row.goal_id === GOAL_A)).toHaveLength(1);
   });
 
   it("creates money, habit and custom goals with their required fields", async () => {

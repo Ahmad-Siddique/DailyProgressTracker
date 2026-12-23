@@ -419,11 +419,20 @@ describe("board and goal action parsing", () => {
       { type: "create_goal", title: "Ok", cadence: "hourly" },
       { type: "create_goal", title: "Ok", priority: "urgent" },
       { type: "create_goal", title: "Ok", deadlineDate: "2027-02-30" },
-      { type: "create_goal", title: "Ok", items: [""] },
       { type: "create_goal", title: "Ok", targetValue: -1 },
     ];
     for (const entry of bad) {
       expect(parseBoardChatAction(entry).ok, JSON.stringify(entry)).toBe(false);
+    }
+
+    const blankItems = parseBoardChatAction({
+      type: "create_goal",
+      title: "Ok",
+      items: [""],
+    });
+    expect(blankItems.ok).toBe(true);
+    if (blankItems.ok && blankItems.action.type === "create_goal") {
+      expect(blankItems.action.items).toBeUndefined();
     }
   });
 
@@ -579,17 +588,67 @@ describe("board and goal action parsing", () => {
     const badItems: unknown[] = [
       { type: "add_goal_items", goalId: "g1", items: [] },
       { type: "add_goal_items", goalId: "g1", items: [""] },
-      { type: "add_goal_items", goalId: "g1", items: "Deploy" },
       { type: "add_goal_items", goalId: "g1" },
-      {
-        type: "add_goal_items",
-        goalId: "g1",
-        items: Array.from({ length: 31 }, (_, i) => `Step ${i}`),
-      },
       { type: "add_goal_items", goalId: "bad", items: ["Deploy"] },
     ];
     for (const entry of badItems) {
       expect(parseBoardChatAction(entry).ok, JSON.stringify(entry)).toBe(false);
+    }
+
+    const loose = parseBoardChatAction({
+      type: "add_goal_items",
+      goalId: "g1",
+      subgoals: [
+        { title: "Write tests" },
+        { name: "Deploy the app" },
+        "Ship it",
+        { title: "" },
+      ],
+    });
+    expect(loose.ok).toBe(true);
+    if (loose.ok && loose.action.type === "add_goal_items") {
+      expect(loose.action.items).toEqual([
+        "Write tests",
+        "Deploy the app",
+        "Ship it",
+      ]);
+    }
+    const single = parseBoardChatAction({
+      type: "add_goal_items",
+      goalId: "g1",
+      items: "Deploy",
+    });
+    expect(single.ok).toBe(true);
+    const capped = parseBoardChatAction({
+      type: "add_goal_items",
+      goalId: "g1",
+      items: Array.from({ length: 35 }, (_, i) => `Step ${i}`),
+    });
+    expect(capped.ok).toBe(true);
+    if (capped.ok && capped.action.type === "add_goal_items") {
+      expect(capped.action.items).toHaveLength(30);
+    }
+    const createdLoose = parseBoardChatAction({
+      type: "create_goal",
+      title: "Monthly essentials",
+      goalType: "habit",
+      steps: [{ title: "January power bank" }, "February watch"],
+    });
+    expect(createdLoose.ok).toBe(true);
+    if (createdLoose.ok && createdLoose.action.type === "create_goal") {
+      expect(createdLoose.action.items).toEqual([
+        "January power bank",
+        "February watch",
+      ]);
+    }
+    const brokenItems = parseBoardChatAction({
+      type: "create_goal",
+      title: "Still created",
+      items: [{ title: "" }, 42],
+    });
+    expect(brokenItems.ok).toBe(true);
+    if (brokenItems.ok && brokenItems.action.type === "create_goal") {
+      expect(brokenItems.action.items).toBeUndefined();
     }
   });
 
@@ -644,6 +703,45 @@ describe("board and goal action parsing", () => {
       { type: "update_goal_item", itemId: ITEM_ID, status: "done" },
       { type: "delete_goal_item", itemId: ITEM_ID, title: "Read" },
     ]);
+  });
+
+  it("folds same-reply sub-goal actions into the single new goal", () => {
+    const aliases = {
+      boards: {},
+      tasks: {},
+      goals: { g1: GOAL_ID },
+      items: {},
+    };
+    const parsed = parseActionList(
+      [
+        {
+          type: "create_goal",
+          title: "Monthly essentials",
+          goalType: "habit",
+        },
+        {
+          type: "add_goal_items",
+          goalId: "new_goal",
+          items: ["Buy power bank", "Buy watch"],
+        },
+        { type: "add_goal_item", goalId: "g2", title: "Buy watch" },
+        { type: "add_goal_item", goalId: "g1", title: "Existing goal step" },
+      ],
+      aliases,
+      { allowedTypes: GOAL_CHAT_ACTION_TYPES },
+    );
+    expect(parsed.rejected).toBe(0);
+    expect(parsed.actions).toHaveLength(2);
+    expect(parsed.actions[0]).toMatchObject({
+      type: "create_goal",
+      title: "Monthly essentials",
+      items: ["Buy power bank", "Buy watch"],
+    });
+    expect(parsed.actions[1]).toMatchObject({
+      type: "add_goal_item",
+      goalId: GOAL_ID,
+      title: "Existing goal step",
+    });
   });
 
   it("limits the goals scope to goal actions and resolves goal refs", () => {

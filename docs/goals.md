@@ -15,7 +15,7 @@ Every goal has one type. The type is chosen when the goal is created and cannot 
 | `health` | Check-ins plus a numeric target | Title, metric unit | Target value, daily or weekly cadence, deadline, priority, notes |
 | `custom` | Checklist plus custom fields | Title, category label | Up to 20 labelled fields, target value, unit, deadline, start date, priority, notes |
 
-Existing goals, and rows whose type is absent, read as `project`. A custom field has a label, one of `text`, `number`, `date`, or `checkbox`, and a string value. Labels are trimmed to 60 characters, values to 500, and at most 20 fields are stored.
+Existing goals, and rows whose type is absent, read as `project`. Every goal type can also have sub-goals (`goal_items`): project, learning and custom goals show the sub-goal checklist as their main progress, while money, habit and health goals show it below their tracking panel. A custom field has a label, one of `text`, `number`, `date`, or `checkbox`, and a string value. Labels are trimmed to 60 characters, values to 500, and at most 20 fields are stored.
 
 Money goals track intent only. A contribution changes the goal's saved amount; it never inserts a ledger row, expense, or savings entry. Savings funds remain their own feature.
 
@@ -31,6 +31,7 @@ The `/goals` screen opens with a type filter, a KPI strip, momentum, an attentio
 - Needs attention: at most five rows, ranked goal deadline overdue, goal deadline within 7 days, money goal behind its linear plan, habit goal whose expected streak is broken, then stalled items. A goal already listed for its deadline does not repeat a lower-ranked reason.
 - Search matches goal title, notes, category label, and custom-field labels. Filters are at risk, due soon, empty, and complete; filters combine and compose with the type tab. Sort is manual order, deadline, progress, or last activity.
 - A project, learning, or custom card shows percent, progress bar, status distribution, done of active, deadline countdown, open linked tasks, done this week, stalled count, and the first not-done item with a one-tap Done.
+- A money or habit card with sub-goals shows how many sub-goals are done.
 - A money card shows saved of target, percent, remaining, the required daily, weekly, or monthly amount, an on-track or behind badge, and a quick contribution form. A completed money goal shows Funded with no required rate.
 - A habit or health card shows the current streak, this week's check-ins against the period target, and a one-tap check-in. A check-in already made today disables the action until tomorrow.
 - A custom card also shows its custom fields.
@@ -51,13 +52,13 @@ Empty active list: "No goals yet" and Add goal. Loading, error, pending, and off
 
 Shows the type badge, title, notes, optional deadline, archive action, progress, and the type-specific tracking panel. The type cannot change here.
 
-Checklist types (`project`, `learning`, `custom`) show ordered items. Each item shows title and status text: Not Started, In Progress, Practicing, Done. Item actions: set status, move up, move down, link a task, create a task, unlink a task. Create-task asks for confirmation of the title it will copy and does not mark the item Done. Learning shows the numeric target beside checklist progress; custom shows its field panel.
+Every goal type shows its ordered sub-goals in a `Sub-goals (N)` section, below the money or check-in panel for money, habit and health. Each item shows title and status text: Not Started, In Progress, Practicing, Done. Item actions: set status, move up, move down, link a task, create a task, unlink a task. Create-task asks for confirmation of the title it will copy and does not mark the item Done. Learning shows the numeric target beside checklist progress; custom shows its field panel.
 
 Money shows saved, target, remaining and percent; whether it is on track, behind, overdue, funded, or has no deadline; the expected amount for today under a linear plan; the required amount per day, week, and month; average monthly contribution and projected finish month; the current monthly contribution streak; and the last contribution date. A quick-add form records a contribution with an amount, date, and optional note. History lists contributions and withdrawals and allows deleting one. A twelve-month chart separates monthly contributions from the cumulative saved line.
 
 Habit and health show the current and best streak, this week and this month, this period against the target, the last check-in, and a 30-day grid. A check-in records a date, an optional quantity in the goal's unit, and a note. History lists check-ins and allows deleting one.
 
-Bulk paste: a text area, one item title per nonblank line. The preview lists the trimmed lines in order and the count. Insert writes the whole preview or nothing. A blank preview does not submit. Bulk paste is available only on checklist types.
+Bulk paste: a text area, one item title per nonblank line. The preview lists the trimmed lines in order and the count. Insert writes the whole preview or nothing. A blank preview does not submit. Bulk paste is available on every goal type.
 
 Link picker lists the owner's tasks. Linked tasks show title and status. The detail states "Completing a linked task does not change this item."
 

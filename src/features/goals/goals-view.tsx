@@ -435,6 +435,12 @@ function MoneyCard({
           : ""}
       </p>
 
+      {row.progress.state === "ratio" ? (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Sub-goals: {row.progress.done} of {row.progress.active} done
+        </p>
+      ) : null}
+
       <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
         <div className="rounded-lg bg-muted/40 p-2">
           <p className="text-muted-foreground">Saved</p>
@@ -567,6 +573,12 @@ function HabitCard({
         <span className="text-muted-foreground">best {habit.bestStreak}</span>
         <span className="text-muted-foreground">{habit.thisMonth} this month</span>
       </div>
+
+      {row.progress.state === "ratio" ? (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Sub-goals: {row.progress.done} of {row.progress.active} done
+        </p>
+      ) : null}
 
       <div className="mt-3 flex flex-wrap gap-1" aria-hidden>
         {habit.series.map((day) => (

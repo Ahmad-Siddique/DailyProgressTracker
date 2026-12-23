@@ -104,8 +104,10 @@ test.describe("Phase 6 typed goals", () => {
 
       created = true;
       await page.getByRole("link", { name: goalTitle }).first().click();
-      await page.getByLabel("Add checklist item").fill(itemTitle);
-      await page.getByRole("button", { name: "Add", exact: true }).click();
+      await page.getByLabel("Add sub-goal").fill(itemTitle);
+      await page
+        .getByRole("button", { name: "Add sub-goal", exact: true })
+        .click();
       await expect(
         page.getByRole("checkbox", { name: `Mark ${itemTitle} done` }),
       ).toBeVisible();
@@ -122,6 +124,53 @@ test.describe("Phase 6 typed goals", () => {
       await expect(
         page.getByRole("checkbox", { name: `Mark ${itemTitle} not started` }),
       ).toBeVisible();
+      expect(pageErrors).toEqual([]);
+    } finally {
+      if (created) await cleanupGoal(page, goalTitle);
+      await deleteGoalsByTitles([goalTitle]);
+    }
+  });
+
+  test("habit goal shows sub-goals added on its detail page", async ({
+    page,
+  }) => {
+    const goalTitle = `E2E Habit ${Date.now()}`;
+    const itemTitle = "Buy power bank";
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    let created = false;
+
+    try {
+      await page.goto("/goals");
+      await page.getByRole("button", { name: "New goal" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Habit", exact: true }).click();
+      await dialog.getByLabel("Name").fill(goalTitle);
+      await dialog.getByRole("button", { name: "Create goal" }).click();
+      await expect(dialog).toBeHidden();
+
+      created = true;
+      await page.getByRole("link", { name: goalTitle }).first().click();
+      await expect(
+        page.getByRole("heading", { name: goalTitle }),
+      ).toBeVisible({ timeout: 20_000 });
+      await expect(
+        page.getByRole("heading", { name: "Sub-goals (0)" }),
+      ).toBeVisible();
+      await page.getByLabel("Add sub-goal").fill(itemTitle);
+      await page
+        .getByRole("button", { name: "Add sub-goal", exact: true })
+        .click();
+      await expect(
+        page.getByRole("checkbox", { name: `Mark ${itemTitle} done` }),
+      ).toBeVisible({ timeout: 20_000 });
+      await expect(
+        page.getByRole("heading", { name: "Sub-goals (1)" }),
+      ).toBeVisible();
+      await page.reload();
+      await expect(
+        page.getByRole("checkbox", { name: `Mark ${itemTitle} done` }),
+      ).toBeVisible({ timeout: 20_000 });
       expect(pageErrors).toEqual([]);
     } finally {
       if (created) await cleanupGoal(page, goalTitle);

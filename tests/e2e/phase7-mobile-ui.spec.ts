@@ -341,8 +341,10 @@ test.describe("Phase 7 mobile UI", () => {
       const goalLink = page.getByRole("link", { name: goalTitle }).first();
       await goalLink.evaluate((el) => el.scrollIntoView({ block: "center" }));
       await goalLink.click();
-      await page.getByLabel("Add checklist item").fill(itemTitle);
-      await page.getByRole("button", { name: "Add", exact: true }).click();
+      await page.getByLabel("Add sub-goal").fill(itemTitle);
+      await page
+        .getByRole("button", { name: "Add sub-goal", exact: true })
+        .click();
       await expect(
         page.getByRole("checkbox", { name: `Mark ${itemTitle} done` }),
       ).toBeVisible({ timeout: 20_000 });

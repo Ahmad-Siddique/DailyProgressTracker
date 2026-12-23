@@ -929,6 +929,17 @@ export function GoalDetailView({ goalId }: { goalId: string }) {
   });
   const moneyEntries = data.entries.filter((entry) => entry.kind !== "check_in");
   const checkInEntries = data.entries.filter((entry) => entry.kind === "check_in");
+  const hasSubGoals = detail.items.length > 0;
+  const headerMeta =
+    type === "money"
+      ? hasSubGoals
+        ? `${progressText} · ${itemSummary}`
+        : progressText
+      : type === "habit"
+        ? hasSubGoals
+          ? `${habit?.currentStreak ?? 0} streak · ${itemSummary}`
+          : `${habit?.currentStreak ?? 0} streak`
+        : itemSummary;
 
   return (
     <section aria-labelledby="goal-title">
@@ -955,7 +966,7 @@ export function GoalDetailView({ goalId }: { goalId: string }) {
           </span>
         ) : null}
         <span className="text-sm text-muted-foreground">
-          {type === "money" ? progressText : type === "habit" ? `${habit?.currentStreak ?? 0} streak` : itemSummary}
+          {headerMeta}
         </span>
       </div>
       <PageHeader
@@ -1101,14 +1112,13 @@ export function GoalDetailView({ goalId }: { goalId: string }) {
         </PageSection>
       ) : null}
 
-      {type !== "money" && type !== "habit" ? (
-        <PageSection title={`Checklist (${detail.items.length})`} className="mt-8">
+      <PageSection title={`Sub-goals (${detail.items.length})`} className="mt-8">
           <form
             className="mb-3 flex flex-wrap items-end gap-2"
             onSubmit={(event) => void onAddItem(event)}
           >
             <div className="min-w-[12rem] flex-1">
-              <Label htmlFor="new-sub-goal">Add checklist item</Label>
+              <Label htmlFor="new-sub-goal">Add sub-goal</Label>
               <Input
                 id="new-sub-goal"
                 className="mt-1"
@@ -1117,11 +1127,11 @@ export function GoalDetailView({ goalId }: { goalId: string }) {
               />
             </div>
             <Button type="submit" disabled={!newItemTitle.trim()}>
-              Add
+              Add sub-goal
             </Button>
           </form>
           {detail.items.length === 0 ? (
-            <EmptyState message="No checklist items yet. Add one above, or paste a list below." />
+            <EmptyState message="No sub-goals yet. Add one above, or paste a list below." />
           ) : (
             <DndContext
               sensors={sensors}
@@ -1173,12 +1183,11 @@ export function GoalDetailView({ goalId }: { goalId: string }) {
               </SortableContext>
             </DndContext>
           )}
-        </PageSection>
-      ) : null}
+      </PageSection>
 
       <PageSection title={`Linked tasks (${data.taskStats.open} open)`} className="mt-8">
         {panelTasks.length === 0 ? (
-          <EmptyState message="No tasks linked yet. Use Link task on a checklist item." />
+          <EmptyState message="No tasks linked yet. Use Link task on a sub-goal." />
         ) : (
           <ul className="space-y-2">
             {panelTasks.map((task) => {
@@ -1214,8 +1223,7 @@ export function GoalDetailView({ goalId }: { goalId: string }) {
         </p>
       </PageSection>
 
-      {type !== "money" && type !== "habit" ? (
-        <details className="db-surface mt-8 p-4">
+      <details className="db-surface mt-8 p-4">
           <summary className="cursor-pointer list-none text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground [&::-webkit-details-marker]:hidden">
             Add many at once
           </summary>
@@ -1240,8 +1248,7 @@ export function GoalDetailView({ goalId }: { goalId: string }) {
               Insert {preview.length || 0} items
             </Button>
           </div>
-        </details>
-      ) : null}
+      </details>
 
       {status ? (
         <p className="mt-4 text-sm text-destructive" role="alert">

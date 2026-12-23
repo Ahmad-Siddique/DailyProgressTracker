@@ -105,7 +105,7 @@ Checks: `start_time` requires `local_date`; `end_time` requires `start_time` and
 
 `goals` — `title` nonblank, `notes` nullable, `deadline_date` nullable, `archived_at` nullable, `position`, `goal_type` (`project` | `money` | `habit` | `learning` | `health` | `custom`) default `project`, `category_label`, `currency`, `target_minor`, `opening_minor`, `cadence` (`daily` | `weekly` | `monthly`), `start_date`, `target_value`, `unit`, `priority`, `custom_fields jsonb` array. Existing goals are project goals.
 
-`goal_items` — `goal_id`, `title` nonblank, `status` `not_started` | `in_progress` | `practicing` | `done`, `position`, `status_changed_at timestamptz`. No item notes and no item archive. Archive is goal-level. `status_changed_at` is the latest transition only. Project, learning, and custom goals use these as their checklist.
+`goal_items` — `goal_id`, `title` nonblank, `status` `not_started` | `in_progress` | `practicing` | `done`, `position`, `status_changed_at timestamptz`. No item notes and no item archive. Archive is goal-level. `status_changed_at` is the latest transition only. Any goal type can hold sub-goals; project, learning, health and custom goals use them as their main checklist, and money and habit goals show them below the tracking panel.
 
 `goal_entries` — `goal_id`, `kind` `contribution` | `withdrawal` | `check_in`, `amount_minor bigint` for money entries, `quantity numeric` for measured check-ins, `occurred_on date`, `note` nullable. Owner-only RLS, cascades with the goal. Money goals track intent; they never insert ledger rows.
 

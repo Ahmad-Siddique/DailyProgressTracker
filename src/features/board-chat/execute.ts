@@ -731,6 +731,38 @@ async function runUpdateBoard(
   };
 }
 
+type GoalItemInsert = {
+  goal_id: string;
+  owner_id: string;
+  title: string;
+  status: GoalItemStatus;
+  position: string;
+  status_changed_at: string;
+};
+
+/** Fresh sub-goal rows at the end of a goal's list, for one batch insert. */
+function goalItemInserts(
+  goalId: string,
+  userId: string,
+  titles: string[],
+  existingPositions: string[],
+  now: string,
+): GoalItemInsert[] {
+  const positions = [...existingPositions];
+  return titles.map((title) => {
+    const position = positionAtEnd(positions);
+    positions.push(position);
+    return {
+      goal_id: goalId,
+      owner_id: userId,
+      title,
+      status: "not_started" as const,
+      position,
+      status_changed_at: now,
+    };
+  });
+}
+
 async function runCreateGoal(
   supabase: Sb,
   action: Extract<BoardChatAction, { type: "create_goal" }>,
@@ -798,31 +830,30 @@ async function runCreateGoal(
   const titles = action.items ?? [];
   let addedItems = 0;
   if (titles.length > 0) {
-    const taken: string[] = [];
-    for (const title of titles) {
-      const itemPosition = positionAtEnd(taken);
-      const { error: itemError } = await supabase.from("goal_items").insert({
-        goal_id: goalId,
-        owner_id: opts.userId,
-        title,
-        status: "not_started",
-        position: itemPosition,
-        status_changed_at: new Date().toISOString(),
-      });
-      if (itemError) break;
-      taken.push(itemPosition);
-      addedItems += 1;
+    const rows = goalItemInserts(
+      goalId,
+      opts.userId,
+      titles,
+      [],
+      new Date().toISOString(),
+    );
+    const { error: itemsError } = await supabase.from("goal_items").insert(rows);
+    if (itemsError) {
+      // Never leave a goal behind without the sub-goals the reply promised.
+      await supabase
+        .from("goals")
+        .delete()
+        .eq("owner_id", opts.userId)
+        .eq("id", goalId);
+      return failed(action, "I could not create that goal. Try again.");
     }
+    addedItems = rows.length;
   }
 
-  let message = `Created goal “${action.title}”`;
-  if (addedItems > 0) {
-    message += ` with ${addedItems} sub-goal${addedItems === 1 ? "" : "s"}`;
-  }
-  const missing = titles.length - addedItems;
-  if (missing > 0) {
-    message += ` · ${missing} sub-goal${missing === 1 ? " was" : "s were"} not added`;
-  }
+  const message =
+    addedItems > 0
+      ? `Created goal “${action.title}” with ${addedItems} sub-goal${addedItems === 1 ? "" : "s"}`
+      : `Created goal “${action.title}”`;
   return { action, status: "applied", message, goalId };
 }
 
@@ -1015,31 +1046,18 @@ async function runAddGoalItems(
   if (!taken.ok) {
     return failed(action, "I could not add those sub-goals. Try again.");
   }
-  const positions = taken.positions;
-  const now = new Date().toISOString();
-  let added = 0;
-  for (const title of action.items) {
-    const position = positionAtEnd(positions);
-    const { error } = await supabase.from("goal_items").insert({
-      goal_id: goal.id,
-      owner_id: opts.userId,
-      title,
-      status: "not_started",
-      position,
-      status_changed_at: now,
-    });
-    if (error) break;
-    positions.push(position);
-    added += 1;
-  }
-  if (added === 0) {
+  const rows = goalItemInserts(
+    goal.id,
+    opts.userId,
+    action.items,
+    taken.positions,
+    new Date().toISOString(),
+  );
+  const { error } = await supabase.from("goal_items").insert(rows);
+  if (error) {
     return failed(action, "I could not add those sub-goals. Try again.");
   }
-  const missing = action.items.length - added;
-  let message = `Added ${added} sub-goal${added === 1 ? "" : "s"} to goal “${goal.title}”`;
-  if (missing > 0) {
-    message += ` · ${missing} sub-goal${missing === 1 ? " was" : "s were"} not added`;
-  }
+  const message = `Added ${rows.length} sub-goal${rows.length === 1 ? "" : "s"} to goal “${goal.title}”`;
   return { action, status: "applied", message, goalId: goal.id };
 }
 

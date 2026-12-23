@@ -96,6 +96,27 @@ function isRef(value: unknown, kind: RefKind, allowAliases: boolean): value is s
 }
 
 const GOAL_REF_KEYS = ["goalId", "goal_id", "goal", "id"] as const;
+const GOAL_ITEM_KEYS = [
+  "items",
+  "subGoals",
+  "sub_goals",
+  "subgoals",
+  "steps",
+  "milestones",
+  "checklist",
+  "itemTitles",
+  "subGoalTitles",
+] as const;
+const GOAL_ITEM_TITLE_KEYS = [
+  "title",
+  "name",
+  "text",
+  "label",
+  "step",
+  "task",
+  "item",
+  "description",
+] as const;
 const ITEM_REF_KEYS = [
   "itemId",
   "item_id",
@@ -221,6 +242,48 @@ function parseGoalCustomFields(
     fields.push({ label, value: text });
   }
   return fields;
+}
+
+function parseGoalItemTitle(value: unknown): string | null {
+  if (typeof value === "string") return parseTitle(value);
+  if (!isRecord(value)) return null;
+  for (const key of GOAL_ITEM_TITLE_KEYS) {
+    const title = parseTitle(value[key]);
+    if (title) return title;
+  }
+  return null;
+}
+
+/**
+ * Reads a sub-goal title list from loose model output: plain strings, objects
+ * with a title-like key, or common alternate list names. Returns undefined
+ * when no list key is present, [] when a key is present but has no titles.
+ */
+function readGoalItemTitles(raw: Record<string, unknown>): string[] | undefined {
+  let sawKey = false;
+  for (const key of GOAL_ITEM_KEYS) {
+    const value = raw[key];
+    if (value === undefined || value === null) continue;
+    sawKey = true;
+    const entries = Array.isArray(value)
+      ? value
+      : typeof value === "string"
+        ? [value]
+        : [];
+    const titles: string[] = [];
+    const seen = new Set<string>();
+    for (const entry of entries) {
+      const title = parseGoalItemTitle(entry);
+      if (!title) continue;
+      const dedupeKey = title.toLowerCase();
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      titles.push(title);
+      if (titles.length >= MAX_GOAL_ITEMS) break;
+    }
+    if (titles.length > 0) return titles;
+  }
+  return sawKey ? [] : undefined;
 }
 
 function parseTargetValue(value: unknown): number | null | undefined {
@@ -654,18 +717,9 @@ export function parseBoardChatAction(
     const customFields = parseGoalCustomFields(raw.customFields);
     if (customFields === null) return { ok: false };
 
-    let items: string[] | undefined;
-    if (raw.items !== undefined && raw.items !== null) {
-      if (!Array.isArray(raw.items) || raw.items.length > MAX_GOAL_ITEMS) {
-        return { ok: false };
-      }
-      items = [];
-      for (const entry of raw.items) {
-        const itemTitle = parseTitle(entry);
-        if (!itemTitle) return { ok: false };
-        items.push(itemTitle);
-      }
-    }
+    const itemTitles = readGoalItemTitles(raw);
+    const items =
+      itemTitles && itemTitles.length > 0 ? itemTitles : undefined;
 
     return {
       ok: true,
@@ -800,7 +854,7 @@ export function parseBoardChatAction(
   if (type === "add_goal_item") {
     const goalId = readRef(raw, GOAL_REF_KEYS, "goals", allowAliases);
     if (!goalId) return { ok: false };
-    const title = parseTitle(raw.title);
+    const title = parseGoalItemTitle(raw);
     if (!title) return { ok: false };
     return {
       ok: true,
@@ -811,19 +865,8 @@ export function parseBoardChatAction(
   if (type === "add_goal_items") {
     const goalId = readRef(raw, GOAL_REF_KEYS, "goals", allowAliases);
     if (!goalId) return { ok: false };
-    if (
-      !Array.isArray(raw.items) ||
-      raw.items.length === 0 ||
-      raw.items.length > MAX_GOAL_ITEMS
-    ) {
-      return { ok: false };
-    }
-    const items: string[] = [];
-    for (const entry of raw.items) {
-      const title = parseTitle(entry);
-      if (!title) return { ok: false };
-      items.push(title);
-    }
+    const items = readGoalItemTitles(raw);
+    if (!items || items.length === 0) return { ok: false };
     return {
       ok: true,
       action: { type: "add_goal_items", goalId, items },
@@ -947,14 +990,25 @@ export function parseActionList(
   rejected: number;
 } {
   const allowed = opts.allowedTypes ? new Set<string>(opts.allowedTypes) : null;
-  const actions: BoardChatAction[] = [];
+  const rawCreateCount = entries.filter(
+    (entry) => isRecord(entry) && entry.type === "create_goal",
+  ).length;
+  const parsedActions: BoardChatAction[] = [];
   let rejected = 0;
   for (const entry of entries) {
-    if (actions.length >= MAX_ACTIONS_PER_REPLY) {
-      rejected += 1;
-      continue;
+    let input = entry;
+    if (
+      rawCreateCount === 1 &&
+      isRecord(entry) &&
+      (entry.type === "add_goal_item" || entry.type === "add_goal_items")
+    ) {
+      // A sub-goal action next to a single new goal may name the new goal in
+      // any way ("new", its title, or no id). Give it a placeholder ref so
+      // the pool below can fold its titles into that create_goal.
+      const named = GOAL_REF_KEYS.some((key) => isRef(entry[key], "goals", true));
+      if (!named) input = { ...entry, goalId: "g999" };
     }
-    const parsed = parseBoardChatAction(entry);
+    const parsed = parseBoardChatAction(input);
     if (!parsed.ok) {
       rejected += 1;
       continue;
@@ -963,8 +1017,56 @@ export function parseActionList(
       rejected += 1;
       continue;
     }
-    const resolved = resolveActionRefs(parsed.action, aliases);
+    parsedActions.push(parsed.action);
+  }
+
+  const createIndexes = parsedActions
+    .map((action, index) => (action.type === "create_goal" ? index : -1))
+    .filter((index) => index >= 0);
+  const newGoalIndex = createIndexes.length === 1 ? createIndexes[0]! : -1;
+
+  // A new goal has no ref id yet. If the model still sends add_goal_item(s)
+  // in the same reply with a goal id that is not in the context, fold those
+  // titles into the one create_goal instead of dropping them.
+  const folded = new Map<number, string[]>();
+  for (let index = 0; index < parsedActions.length; index += 1) {
+    if (newGoalIndex < 0 || index === newGoalIndex) continue;
+    const action = parsedActions[index]!;
+    if (action.type !== "add_goal_item" && action.type !== "add_goal_items") {
+      continue;
+    }
+    if (resolveActionRefs(action, aliases)) continue;
+    const titles = action.type === "add_goal_item" ? [action.title] : action.items;
+    folded.set(newGoalIndex, [...(folded.get(newGoalIndex) ?? []), ...titles]);
+    folded.set(index, []);
+  }
+
+  const actions: BoardChatAction[] = [];
+  for (let index = 0; index < parsedActions.length; index += 1) {
+    const action = parsedActions[index]!;
+    const marker = folded.get(index);
+    if (marker && marker.length === 0) continue;
+    let resolved = resolveActionRefs(action, aliases);
     if (!resolved) {
+      rejected += 1;
+      continue;
+    }
+    if (index === newGoalIndex && resolved.type === "create_goal") {
+      const extra = folded.get(newGoalIndex) ?? [];
+      if (extra.length > 0) {
+        const items = [...(resolved.items ?? [])];
+        const seen = new Set(items.map((title) => title.toLowerCase()));
+        for (const title of extra) {
+          const key = title.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          items.push(title);
+          if (items.length >= MAX_GOAL_ITEMS) break;
+        }
+        resolved = { ...resolved, items };
+      }
+    }
+    if (actions.length >= MAX_ACTIONS_PER_REPLY) {
       rejected += 1;
       continue;
     }
