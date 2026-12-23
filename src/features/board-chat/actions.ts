@@ -984,8 +984,26 @@ function tryParseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    return undefined;
+    // Fall through to small repairs: free models sometimes add a trailing
+    // comma or a short label around the JSON.
   }
+  const candidates = [text.replace(/,\s*([}\]]\s*$)/g, "$1")];
+  const start = text.search(/[[{]/);
+  const end = Math.max(text.lastIndexOf("]"), text.lastIndexOf("}"));
+  if (start >= 0 && end > start) {
+    candidates.push(
+      text.slice(start, end + 1).replace(/,\s*([}\]])/g, "$1"),
+    );
+  }
+  for (const candidate of candidates) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (parsed !== undefined) return parsed;
+    } catch {
+      // Try the next repaired shape.
+    }
+  }
+  return undefined;
 }
 
 type BlockCheck =

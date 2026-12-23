@@ -64,7 +64,7 @@ update_goal changes any field above on goalId: rename, change notes, deadlineDat
 add_goal_items adds a list of sub-goals (items) to goalId. add_goal_item adds one sub-goal (goalId, title). update_goal_item changes one sub-goal title and/or status (not_started, in_progress, practicing, done). Set status done when the owner says a sub-goal is finished.
 DELETES: delete_goal and delete_goal_item run only after the owner clicks Delete in the app. Emit one when asked and say the app will ask to confirm. delete_goal also deletes all its sub-goals.
 
-Action block: ONE fenced block at the very end, after your text:
+Action block: ONE fenced block at the very end, after your text. Put only valid JSON inside the fence (no trailing commas, no comments):
 \`\`\`action
 [{"type":"create_goal","title":"Learn Rust","goalType":"project","deadlineDate":"2027-03-31","items":["Read the book","Build a CLI"]}]
 \`\`\`

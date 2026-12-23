@@ -286,14 +286,14 @@ export async function POST(req: Request) {
           return repaired.actionEntries.length > 0 ? repaired : null;
         };
 
-        // The model sometimes answers a change request with only "I'll do it"
-        // and no block.
-        if (
-          actionEntries.length === 0 &&
-          !invalidActionBlock &&
-          PROMISED_CHANGE_RE.test(finalVisible)
-        ) {
-          const repaired = await askForBlock(ACTION_RETRY_PROMPT);
+        // The free model sometimes answers a change request with only
+        // "I'll do it" and no block, or with a block that is not valid JSON.
+        if (actionEntries.length === 0) {
+          const repaired = invalidActionBlock
+            ? await askForBlock(ACTION_FIX_PROMPT)
+            : PROMISED_CHANGE_RE.test(finalVisible)
+              ? await askForBlock(ACTION_RETRY_PROMPT)
+              : null;
           if (repaired) {
             actionEntries = repaired.actionEntries;
             invalidActionBlock = repaired.invalidActionBlock;

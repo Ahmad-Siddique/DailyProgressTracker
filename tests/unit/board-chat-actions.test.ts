@@ -593,6 +593,28 @@ describe("board and goal action parsing", () => {
     }
   });
 
+  it("repairs a trailing comma or stray label around an action block", () => {
+    const trailing = parseReply(
+      'Deleting it.\n```action\n[{"type":"delete_goal","goalId":"g2"},]\n```',
+    );
+    expect(trailing.visibleText).toBe("Deleting it.");
+    expect(trailing.invalidActionBlock).toBe(false);
+    expect(trailing.actionEntries).toEqual([
+      { type: "delete_goal", goalId: "g2" },
+    ]);
+
+    const labeled = parseReply(
+      'Deleting it.\n```action\nHere is the action:\n[{"type":"delete_goal","goalId":"g2"}]\n```',
+    );
+    expect(labeled.visibleText).toBe("Deleting it.");
+    expect(labeled.invalidActionBlock).toBe(false);
+    expect(labeled.actionEntries).toHaveLength(1);
+
+    expect(parseReply("```action\nnot json at all\n```").invalidActionBlock).toBe(
+      true,
+    );
+  });
+
   it("accepts trimmed refs and common alternate goal key names", () => {
     const aliases = {
       boards: {},
