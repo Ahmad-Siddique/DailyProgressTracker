@@ -257,9 +257,11 @@ test.describe("Phase 7 mobile UI", () => {
     await page.setViewportSize({ width: 360, height: 640 });
     await page.goto("/money");
     await expect(page.getByRole("heading", { name: "Money" })).toBeVisible();
+    await page.getByRole("tab", { name: "Add", exact: true }).click();
     await expect(page.getByTestId("money-entry-form")).toBeVisible({
       timeout: 20_000,
     });
+    await page.getByRole("tab", { name: "Budgets", exact: true }).click();
     const budget = page.locator('[data-testid="budget-item"]:visible').first();
     if (!(await budget.isVisible().catch(() => false))) {
       test.skip(true, "Owner has no expense categories");

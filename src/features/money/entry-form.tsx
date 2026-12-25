@@ -406,54 +406,6 @@ export function EntryForm({
             )}
           </div>
           <div>
-            <Label htmlFor="money-date">Date (optional)</Label>
-            <div className="mt-1 flex items-center gap-2">
-              <Input
-                id="money-date"
-                type="date"
-                value={occurredOn}
-                onChange={(e) => setOccurredOn(e.target.value)}
-              />
-              {occurredOn !== "" ? (
-                <button
-                  type="button"
-                  className="db-tap-y shrink-0 text-xs text-muted-foreground underline"
-                  onClick={() => setOccurredOn("")}
-                >
-                  Clear
-                </button>
-              ) : null}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {[
-                { label: "Today", value: data.today },
-                { label: "Yesterday", value: yesterday },
-              ].map((chip) => {
-                const active = occurredOn === chip.value;
-                return (
-                  <button
-                    key={chip.label}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setOccurredOn(chip.value)}
-                    className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
-                      active
-                        ? "border-primary/50 bg-accent text-accent-foreground"
-                        : "border-border/80 bg-muted/60 hover:bg-muted"
-                    }`}
-                  >
-                    {chip.label}
-                  </button>
-                );
-              })}
-            </div>
-            {occurredOn === "" ? (
-              <p className="mt-1 text-xs text-muted-foreground">
-                No date means today.
-              </p>
-            ) : null}
-          </div>
-          <div>
             <Label htmlFor="money-category">Category</Label>
             <select
               id="money-category"
@@ -469,26 +421,11 @@ export function EntryForm({
             </select>
             {activeCategories.length === 0 ? (
               <p className="mt-1 text-xs text-muted-foreground">
-                Add a {kind} category below.
+                Add a {kind} category in Setup.
               </p>
             ) : null}
           </div>
-          <div>
-            <Label htmlFor="money-payment-method">Payment through</Label>
-            <select
-              id="money-payment-method"
-              className="db-input mt-1 w-full"
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value)}
-            >
-              {PAYMENT_METHODS.map((method) => (
-                <option key={method} value={method}>
-                  {method}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
+          <div className="sm:col-span-2">
             <Label htmlFor="money-target">
               {kind === "expense"
                 ? "Pay from target (optional)"
@@ -520,14 +457,86 @@ export function EntryForm({
             ) : (
               <p className="mt-1 text-xs text-muted-foreground">
                 {targetOptions.length === 0
-                  ? "Add a target above, such as Allowance or Committee."
+                  ? "Add a target in the Targets tab, such as Allowance or Committee."
                   : "Which allowance, committee or investment is this money for?"}
               </p>
             )}
           </div>
         </div>
 
-        <div>
+        <details
+          className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2"
+          data-testid="money-more-options"
+        >
+          <summary className="cursor-pointer text-sm font-medium">
+            More options (date, payment method, tags)
+          </summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="money-date">Date (optional)</Label>
+              <div className="mt-1 flex items-center gap-2">
+                <Input
+                  id="money-date"
+                  type="date"
+                  value={occurredOn}
+                  onChange={(e) => setOccurredOn(e.target.value)}
+                />
+                {occurredOn !== "" ? (
+                  <button
+                    type="button"
+                    className="db-tap-y shrink-0 text-xs text-muted-foreground underline"
+                    onClick={() => setOccurredOn("")}
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {[
+                  { label: "Today", value: data.today },
+                  { label: "Yesterday", value: yesterday },
+                ].map((chip) => {
+                  const active = occurredOn === chip.value;
+                  return (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setOccurredOn(chip.value)}
+                      className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                        active
+                          ? "border-primary/50 bg-accent text-accent-foreground"
+                          : "border-border/80 bg-muted/60 hover:bg-muted"
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {occurredOn === "" ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  No date means today.
+                </p>
+              ) : null}
+            </div>
+            <div>
+              <Label htmlFor="money-payment-method">Payment through</Label>
+              <select
+                id="money-payment-method"
+                className="db-input mt-1 w-full"
+                value={paymentMethod}
+                onChange={(e) => setPaymentMethod(e.target.value)}
+              >
+                {PAYMENT_METHODS.map((method) => (
+                  <option key={method} value={method}>
+                    {method}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="mt-3">
           <Label htmlFor="money-tags">Tags (optional)</Label>
           <Input
             id="money-tags"
@@ -565,7 +574,8 @@ export function EntryForm({
               })}
             </div>
           ) : null}
-        </div>
+          </div>
+        </details>
 
         <div
           data-testid="money-entry-summary"

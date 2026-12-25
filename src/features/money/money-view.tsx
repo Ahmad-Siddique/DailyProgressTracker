@@ -40,6 +40,37 @@ import {
   SurfaceCard,
 } from "@/components/ui/page-chrome";
 
+type MoneyTab =
+  | "overview"
+  | "add"
+  | "targets"
+  | "history"
+  | "budgets"
+  | "setup";
+
+const MONEY_TABS: Array<{ id: MoneyTab; label: string; hint: string }> = [
+  { id: "overview", label: "Overview", hint: "This month at a glance." },
+  { id: "add", label: "Add", hint: "Record money you spent or received." },
+  {
+    id: "targets",
+    label: "Targets",
+    hint: "Allowance, committee or investment. Deposit money here and pay from a target to use it.",
+  },
+  { id: "history", label: "History", hint: "All entries for this month." },
+  {
+    id: "budgets",
+    label: "Budgets",
+    hint: "Monthly limits per category and repeating bills.",
+  },
+  {
+    id: "setup",
+    label: "Setup",
+    hint: "Accounts, categories, savings funds and the exchange rate. Set these once.",
+  },
+];
+
+const MONTH_TABS: MoneyTab[] = ["overview", "history", "budgets"];
+
 function monthLong(month: string): string {
   const [y, m] = month.split("-").map(Number);
   return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, 1)).toLocaleString(
@@ -53,6 +84,7 @@ export function MoneyView() {
   const queryClient = useQueryClient();
   const [month, setMonth] = React.useState("");
   const [range, setRange] = React.useState(1);
+  const [activeTab, setActiveTab] = React.useState<MoneyTab>("overview");
   const [selectedCategoryId, setSelectedCategoryId] = React.useState<
     string | null
   >(null);
@@ -259,6 +291,9 @@ export function MoneyView() {
     data.rates,
     data.reportingCurrency,
   ).months;
+  const activeTabMeta =
+    MONEY_TABS.find((tab) => tab.id === activeTab) ?? MONEY_TABS[0]!;
+  const showMonthNav = MONTH_TABS.includes(activeTab);
 
   function askAi(question: string, months: number) {
     setRange(months);
@@ -272,7 +307,7 @@ export function MoneyView() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHeader
         title="Money"
         description={`${monthLong(activeMonth)} · ${data.reportingCurrency}`}
@@ -293,217 +328,298 @@ export function MoneyView() {
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-label="Previous month"
-          onClick={() => {
-            setMonth(shiftMonthKey(activeMonth, -1));
-            setSelectedCategoryId(null);
-          }}
-        >
-          ←
-        </Button>
-        <Input
-          type="month"
-          aria-label="Month"
-          className="w-auto"
-          value={activeMonth}
-          onChange={(e) => {
-            if (e.target.value) {
-              setMonth(e.target.value);
+      <div
+        role="tablist"
+        aria-label="Money sections"
+        className="flex flex-wrap gap-2"
+      >
+        {MONEY_TABS.map((tab) => (
+          <Button
+            key={tab.id}
+            id={`money-tab-${tab.id}`}
+            type="button"
+            size="sm"
+            variant={activeTab === tab.id ? "default" : "outline"}
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            aria-controls={`money-panel-${tab.id}`}
+            data-testid={`money-tab-${tab.id}`}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}
+          </Button>
+        ))}
+      </div>
+      <p className="text-sm text-muted-foreground" data-testid="money-tab-hint">
+        {activeTabMeta.hint}
+      </p>
+
+      {showMonthNav ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label="Previous month"
+            onClick={() => {
+              setMonth(shiftMonthKey(activeMonth, -1));
               setSelectedCategoryId(null);
-            }
+            }}
+          >
+            ←
+          </Button>
+          <Input
+            type="month"
+            aria-label="Month"
+            className="w-auto"
+            value={activeMonth}
+            onChange={(e) => {
+              if (e.target.value) {
+                setMonth(e.target.value);
+                setSelectedCategoryId(null);
+              }
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label="Next month"
+            onClick={() => {
+              setMonth(shiftMonthKey(activeMonth, 1));
+              setSelectedCategoryId(null);
+            }}
+          >
+            →
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setMonth(data.monthKey);
+              setSelectedCategoryId(null);
+            }}
+          >
+            This month
+          </Button>
+          {activeMonth !== data.monthKey ? (
+            <span className="text-xs text-muted-foreground">
+              Browsing {monthLong(activeMonth)}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div
+        role="tabpanel"
+        id="money-panel-overview"
+        aria-labelledby="money-tab-overview"
+        hidden={activeTab !== "overview"}
+      >
+        <MonthDashboard
+          data={data}
+          month={activeMonth}
+          range={range}
+          onRangeChange={setRange}
+          onAskAi={askAi}
+          selectedCategoryId={selectedCategoryId}
+          onSelectCategory={(categoryId) => {
+            setSelectedCategoryId(categoryId);
+            if (categoryId) setActiveTab("history");
           }}
         />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-label="Next month"
-          onClick={() => {
-            setMonth(shiftMonthKey(activeMonth, 1));
-            setSelectedCategoryId(null);
-          }}
-        >
-          →
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            setMonth(data.monthKey);
-            setSelectedCategoryId(null);
-          }}
-        >
-          This month
-        </Button>
-        {activeMonth !== data.monthKey ? (
-          <span className="text-xs text-muted-foreground">
-            Browsing {monthLong(activeMonth)}
-          </span>
-        ) : null}
       </div>
 
-      <MonthDashboard
-        data={data}
-        month={activeMonth}
-        range={range}
-        onRangeChange={setRange}
-        onAskAi={askAi}
-        selectedCategoryId={selectedCategoryId}
-        onSelectCategory={setSelectedCategoryId}
-      />
+      <div
+        role="tabpanel"
+        id="money-panel-add"
+        aria-labelledby="money-tab-add"
+        hidden={activeTab !== "add"}
+      >
+        <EntryForm data={data} month={activeMonth} onSaved={invalidate} />
+      </div>
 
-      <TargetsCard data={data} month={activeMonth} onSaved={invalidate} />
-      <EntryForm data={data} month={activeMonth} onSaved={invalidate} />
-      <RecurringCard data={data} onSaved={invalidate} />
-      <FxRateCard data={data} />
-      <BudgetGrid
-        data={data}
-        month={activeMonth}
-        spending={monthSpending}
-        history={budgetHistory}
-      />
-      <TransactionList
-        data={data}
-        month={activeMonth}
-        selectedCategoryId={selectedCategoryId}
-        onSelectCategory={setSelectedCategoryId}
-      />
-      <CategoryManager categories={data.categories} />
+      <div
+        role="tabpanel"
+        id="money-panel-targets"
+        aria-labelledby="money-tab-targets"
+        hidden={activeTab !== "targets"}
+      >
+        <TargetsCard data={data} month={activeMonth} onSaved={invalidate} />
+      </div>
 
-      <PageSection title="Accounts">
-        {data.accounts.length === 0 ? (
-          <EmptyState message="No accounts" />
-        ) : (
-          <ul className="space-y-2">
-            {data.accounts.map((account) => {
-              const balance = selectAccountBalance(
-                {
-                  id: account.id,
-                  openingBalanceMinor: account.openingBalanceMinor,
-                },
-                data.ledger,
-              );
-              return (
-                <li key={account.id}>
-                  <SurfaceCard className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                    <span>
-                      {account.name} · {account.currency} ·{" "}
-                      {formatMinor(balance, account.currency)}
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={async () => {
-                        if (
-                          !window.confirm(
-                            `Archive account "${account.name}"? It will leave pickers.`,
-                          )
-                        ) {
-                          return;
-                        }
-                        setMoneyStatus(null);
-                        const result = await archiveAccount(
-                          createClient(),
-                          account.id,
-                          account.version,
-                        );
-                        if (result.ok) {
-                          invalidate();
-                        } else {
-                          setMoneyStatus(result.error);
-                        }
-                      }}
-                    >
-                      Archive
-                    </Button>
-                  </SurfaceCard>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        <form
-          className="mt-4 grid gap-2 sm:flex sm:flex-wrap sm:items-end"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setMoneyStatus(null);
-            const result = await createAccount(createClient(), {
-              name: newAccountName,
-              currency: newAccountCurrency,
-            });
-            if (result.ok) {
-              setNewAccountName("");
-              invalidate();
-            } else {
-              setMoneyStatus(result.error);
-            }
-          }}
-        >
-          <label className="block text-sm sm:w-auto">
-            Name{" "}
-            <Input
-              className="mt-1"
-              value={newAccountName}
-              onChange={(e) => setNewAccountName(e.target.value)}
-            />
-          </label>
-          <label className="block text-sm sm:w-auto">
-            Currency{" "}
-            <select
-              className="db-input mt-1"
-              value={newAccountCurrency}
-              onChange={(e) =>
-                setNewAccountCurrency(e.target.value as "PKR" | "USD")
-              }
+      <div
+        role="tabpanel"
+        id="money-panel-history"
+        aria-labelledby="money-tab-history"
+        hidden={activeTab !== "history"}
+      >
+        <TransactionList
+          data={data}
+          month={activeMonth}
+          selectedCategoryId={selectedCategoryId}
+          onSelectCategory={setSelectedCategoryId}
+        />
+      </div>
+
+      <div
+        role="tabpanel"
+        id="money-panel-budgets"
+        aria-labelledby="money-tab-budgets"
+        hidden={activeTab !== "budgets"}
+      >
+        <div className="space-y-8">
+          <BudgetGrid
+            data={data}
+            month={activeMonth}
+            spending={monthSpending}
+            history={budgetHistory}
+          />
+          <RecurringCard data={data} onSaved={invalidate} />
+        </div>
+      </div>
+
+      <div
+        role="tabpanel"
+        id="money-panel-setup"
+        aria-labelledby="money-tab-setup"
+        hidden={activeTab !== "setup"}
+      >
+        <div className="space-y-8">
+          <PageSection title="Accounts">
+            {data.accounts.length === 0 ? (
+              <EmptyState message="No accounts" />
+            ) : (
+              <ul className="space-y-2">
+                {data.accounts.map((account) => {
+                  const balance = selectAccountBalance(
+                    {
+                      id: account.id,
+                      openingBalanceMinor: account.openingBalanceMinor,
+                    },
+                    data.ledger,
+                  );
+                  return (
+                    <li key={account.id}>
+                      <SurfaceCard className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span>
+                          {account.name} · {account.currency} ·{" "}
+                          {formatMinor(balance, account.currency)}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            if (
+                              !window.confirm(
+                                `Archive account "${account.name}"? It will leave pickers.`,
+                              )
+                            ) {
+                              return;
+                            }
+                            setMoneyStatus(null);
+                            const result = await archiveAccount(
+                              createClient(),
+                              account.id,
+                              account.version,
+                            );
+                            if (result.ok) {
+                              invalidate();
+                            } else {
+                              setMoneyStatus(result.error);
+                            }
+                          }}
+                        >
+                          Archive
+                        </Button>
+                      </SurfaceCard>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <form
+              className="mt-4 grid gap-2 sm:flex sm:flex-wrap sm:items-end"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setMoneyStatus(null);
+                const result = await createAccount(createClient(), {
+                  name: newAccountName,
+                  currency: newAccountCurrency,
+                });
+                if (result.ok) {
+                  setNewAccountName("");
+                  invalidate();
+                } else {
+                  setMoneyStatus(result.error);
+                }
+              }}
             >
-              <option value="PKR">PKR</option>
-              <option value="USD">USD</option>
-            </select>
-          </label>
-          <Button type="submit" disabled={!newAccountName.trim()}>
-            Add account
-          </Button>
-        </form>
-      </PageSection>
+              <label className="block text-sm sm:w-auto">
+                Name{" "}
+                <Input
+                  className="mt-1"
+                  value={newAccountName}
+                  onChange={(e) => setNewAccountName(e.target.value)}
+                />
+              </label>
+              <label className="block text-sm sm:w-auto">
+                Currency{" "}
+                <select
+                  className="db-input mt-1"
+                  value={newAccountCurrency}
+                  onChange={(e) =>
+                    setNewAccountCurrency(e.target.value as "PKR" | "USD")
+                  }
+                >
+                  <option value="PKR">PKR</option>
+                  <option value="USD">USD</option>
+                </select>
+              </label>
+              <Button type="submit" disabled={!newAccountName.trim()}>
+                Add account
+              </Button>
+            </form>
+          </PageSection>
 
-      <PageSection title="Savings funds">
-        {data.funds.length === 0 ? (
-          <EmptyState message="No savings funds" />
-        ) : (
-          <ul className="space-y-3">
-            {data.funds.map((fund) => {
-              const plan = formatSavingsPlan(
-                selectSavingsPlan(fund, data.savingsEntries, activeMonth),
-              );
-              return (
-                <li key={fund.id} data-testid="savings-fund">
-                  <SurfaceCard>
-                    <p className="font-medium">{fund.name}</p>
-                    <p className="text-sm text-muted-foreground">
-                      Saved {plan.savedDisplay} · {plan.shortfallDisplay}
-                    </p>
-                    {plan.revisedMonthlyDisplay ? (
-                      <p className="text-sm">
-                        Revised {plan.revisedMonthlyDisplay}
-                      </p>
-                    ) : null}
-                    {plan.overdueDisplay ? (
-                      <p className="text-sm">Overdue {plan.overdueDisplay}</p>
-                    ) : null}
-                  </SurfaceCard>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </PageSection>
+          <PageSection title="Savings funds">
+            {data.funds.length === 0 ? (
+              <EmptyState message="No savings funds" />
+            ) : (
+              <ul className="space-y-3">
+                {data.funds.map((fund) => {
+                  const plan = formatSavingsPlan(
+                    selectSavingsPlan(fund, data.savingsEntries, activeMonth),
+                  );
+                  return (
+                    <li key={fund.id} data-testid="savings-fund">
+                      <SurfaceCard>
+                        <p className="font-medium">{fund.name}</p>
+                        <p className="text-sm text-muted-foreground">
+                          Saved {plan.savedDisplay} · {plan.shortfallDisplay}
+                        </p>
+                        {plan.revisedMonthlyDisplay ? (
+                          <p className="text-sm">
+                            Revised {plan.revisedMonthlyDisplay}
+                          </p>
+                        ) : null}
+                        {plan.overdueDisplay ? (
+                          <p className="text-sm">Overdue {plan.overdueDisplay}</p>
+                        ) : null}
+                      </SurfaceCard>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </PageSection>
+
+          <CategoryManager categories={data.categories} />
+          <FxRateCard data={data} />
+        </div>
+      </div>
 
       {moneyStatus ? (
         <p className="text-sm text-destructive" role="alert">

@@ -50,7 +50,6 @@ export function TargetsCard({
   const { online } = useOffline();
   const [depositTargetId, setDepositTargetId] = React.useState("");
   const [depositAccountId, setDepositAccountId] = React.useState("");
-  const [depositCategoryId, setDepositCategoryId] = React.useState("");
   const [depositAmount, setDepositAmount] = React.useState("");
   const [depositNote, setDepositNote] = React.useState("");
   const [depositDate, setDepositDate] = React.useState(data.today);
@@ -109,17 +108,12 @@ export function TargetsCard({
     );
   }, [targetsForAccount]);
 
-  const preferredCategory =
+  const depositCategory =
     incomeCategories.find(
       (category) => category.name.toLowerCase() === "other income",
-    ) ?? incomeCategories[0] ?? null;
-  React.useEffect(() => {
-    setDepositCategoryId((current) =>
-      incomeCategories.some((category) => category.id === current)
-        ? current
-        : (preferredCategory?.id ?? ""),
-    );
-  }, [incomeCategories, preferredCategory]);
+    ) ??
+    incomeCategories[0] ??
+    null;
 
   const depositPreview = React.useMemo(() => {
     const parsed = parseAmountExpression(depositAmount);
@@ -137,19 +131,19 @@ export function TargetsCard({
     !depositing &&
     depositTargetId !== "" &&
     depositAccountId !== "" &&
-    depositCategoryId !== "" &&
+    depositCategory != null &&
     depositPreview != null;
 
   async function saveDeposit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canDeposit || depositPreview == null) return;
+    if (!canDeposit || depositPreview == null || !depositCategory) return;
     setDepositing(true);
     setDepositStatus(null);
     try {
       const target = activeTargets.find((t) => t.id === depositTargetId);
       const result = await createIncome(createClient(), {
         accountId: depositAccountId,
-        categoryId: depositCategoryId,
+        categoryId: depositCategory.id,
         amountMinor: depositPreview,
         occurredOn: depositDate || data.today,
         note: depositNote.trim() || (target ? `Deposit: ${target.name}` : null),
@@ -245,7 +239,7 @@ export function TargetsCard({
   }
 
   return (
-    <PageSection title="Targets and deposits">
+    <PageSection title="Your targets">
       {summaries.length === 0 ? (
         <EmptyState message="No targets yet. Add one below, such as Monthly Allowance, Committee or Investment." />
       ) : (
@@ -349,11 +343,11 @@ export function TargetsCard({
           </p>
         ) : data.accounts.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            Add an account below first, then deposit money into a target.
+            Add an account in Setup first, then deposit money into a target.
           </p>
-        ) : incomeCategories.length === 0 ? (
+        ) : depositCategory == null ? (
           <p className="text-sm text-muted-foreground">
-            Add an income category below first, then deposit money.
+            Add an income category in Setup first, then deposit money.
           </p>
         ) : targetsForAccount.length === 0 ? (
           <p className="text-sm text-muted-foreground">
@@ -380,21 +374,23 @@ export function TargetsCard({
                 ))}
               </select>
             </div>
-            <div>
-              <Label htmlFor="deposit-account">Into account</Label>
-              <select
-                id="deposit-account"
-                className="db-input mt-1 w-full"
-                value={depositAccount?.id ?? ""}
-                onChange={(event) => setDepositAccountId(event.target.value)}
-              >
-                {data.accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name} ({account.currency})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {data.accounts.length > 1 ? (
+              <div>
+                <Label htmlFor="deposit-account">Into account</Label>
+                <select
+                  id="deposit-account"
+                  className="db-input mt-1 w-full"
+                  value={depositAccount?.id ?? ""}
+                  onChange={(event) => setDepositAccountId(event.target.value)}
+                >
+                  {data.accounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.name} ({account.currency})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             <div>
               <Label htmlFor="deposit-amount">Amount</Label>
               <div className="relative mt-1">
@@ -415,21 +411,6 @@ export function TargetsCard({
                   ? `= ${depositExpressionHint}`
                   : "You can type a sum, like 2*5000."}
               </p>
-            </div>
-            <div>
-              <Label htmlFor="deposit-category">Income category</Label>
-              <select
-                id="deposit-category"
-                className="db-input mt-1 w-full"
-                value={depositCategoryId}
-                onChange={(event) => setDepositCategoryId(event.target.value)}
-              >
-                {incomeCategories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
             </div>
             <div>
               <Label htmlFor="deposit-date">Date</Label>

@@ -208,10 +208,12 @@ test.describe("Phase 6 PWA mobile shell", () => {
     await signInOwner(page);
     await page.goto("/money");
     await expect(page.getByRole("heading", { name: "Money" })).toBeVisible();
+    await page.getByRole("tab", { name: "Add", exact: true }).click();
     await expect(page.getByTestId("money-entry-form")).toBeVisible({
       timeout: 20_000,
     });
 
+    await page.getByRole("tab", { name: "Setup", exact: true }).click();
     await page.getByText(/^Manage categories/).click();
     const name = page.locator("#new-category");
     await expect(name).toBeVisible();
@@ -236,6 +238,7 @@ test.describe("Phase 6 PWA mobile shell", () => {
   test("Money account form is usable at 360px", async ({ page }) => {
     await signInOwner(page);
     await page.goto("/money");
+    await page.getByRole("tab", { name: "Setup", exact: true }).click();
     const form = page
       .locator("form")
       .filter({ has: page.getByRole("button", { name: "Add account" }) });

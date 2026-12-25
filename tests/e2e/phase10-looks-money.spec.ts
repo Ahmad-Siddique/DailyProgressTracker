@@ -71,6 +71,7 @@ test.describe("Themes and money targets", () => {
       await loginOwner(page);
       await page.goto("/money");
       await expect(page.getByRole("heading", { name: "Money" })).toBeVisible();
+      await page.getByRole("tab", { name: "Targets", exact: true }).click();
 
       const targetForm = page.getByTestId("money-target-form");
       await targetForm.scrollIntoViewIfNeeded();
@@ -101,6 +102,7 @@ test.describe("Themes and money targets", () => {
         { timeout: 20_000 },
       );
 
+      await page.getByRole("tab", { name: "Add", exact: true }).click();
       const entry = page.getByTestId("money-entry-form");
       await entry.scrollIntoViewIfNeeded();
       await entry.getByLabel("Amount").fill("350");
@@ -116,11 +118,13 @@ test.describe("Themes and money targets", () => {
         timeout: 20_000,
       });
 
+      await page.getByRole("tab", { name: "Targets", exact: true }).click();
       await expect(card.getByTestId("target-balance")).toHaveText(
         "PKR 19,650.00",
         { timeout: 20_000 },
       );
       await expect(card).toContainText("Spent PKR 350.00");
+      await page.getByRole("tab", { name: "History", exact: true }).click();
       await expect(
         page.locator("li", { hasText: expenseNote }).first(),
       ).toContainText(targetName);

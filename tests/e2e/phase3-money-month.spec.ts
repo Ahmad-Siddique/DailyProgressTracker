@@ -60,24 +60,28 @@ test.describe("Phase 3 money month view", () => {
     try {
       await page.goto("/money");
       await expect(page.getByRole("heading", { name: "Money" })).toBeVisible();
+      await page.getByRole("tab", { name: "Add", exact: true }).click();
 
       const form = entryForm(page);
       await form.getByLabel("Amount").fill("123.45");
       await form.getByLabel("Category").selectOption({ label: categoryName });
-      await form.getByLabel("Account").selectOption({ index: 0 });
       await form.getByLabel("Description (optional)").fill(`${note} expense`);
       await form.getByRole("button", { name: "Save", exact: true }).click();
       await expect(form.getByText("Expense saved.")).toBeVisible({
         timeout: 20_000,
       });
-      await expect(page.getByText(`${note} expense`).first()).toBeVisible({
-        timeout: 20_000,
-      });
 
+      await page.getByRole("tab", { name: "History", exact: true }).click();
+      await expect(
+        page.locator("li", { hasText: `${note} expense` }).first(),
+      ).toBeVisible({ timeout: 20_000 });
+
+      await page.getByRole("tab", { name: "Overview", exact: true }).click();
       await expect(
         page.getByRole("button", { name: new RegExp(categoryName) }),
       ).toBeVisible({ timeout: 20_000 });
 
+      await page.getByRole("tab", { name: "Add", exact: true }).click();
       await form.getByRole("button", { name: "Income", exact: true }).click();
       await form.getByLabel("Amount").fill("500.00");
       await form.getByLabel("Category").selectOption({ label: "Salary" });
@@ -87,6 +91,7 @@ test.describe("Phase 3 money month view", () => {
         timeout: 20_000,
       });
 
+      await page.getByRole("tab", { name: "Budgets", exact: true }).click();
       const budgetRow = page
         .locator('[data-testid="budget-item"]:visible')
         .filter({ hasText: categoryName })
@@ -99,6 +104,7 @@ test.describe("Phase 3 money month view", () => {
         timeout: 20_000,
       });
 
+      await page.getByRole("tab", { name: "Overview", exact: true }).click();
       const monthInput = page.getByRole("textbox", {
         name: "Month",
         exact: true,

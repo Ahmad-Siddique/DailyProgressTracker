@@ -58,12 +58,12 @@ test.describe("Phase 3 money extras", () => {
 
     await page.goto("/money");
     await expect(page.getByRole("heading", { name: "Money" })).toBeVisible();
+    await page.getByRole("tab", { name: "Add", exact: true }).click();
 
     const form = entryForm(page);
     await form.getByLabel("Amount").fill("123.45");
     await form.getByLabel("Description (optional)").fill(`${note} chai`);
     await form.getByLabel("Category").selectOption({ label: categoryName });
-    await form.getByLabel("Account").selectOption({ index: 0 });
     await form.getByRole("button", { name: "Save", exact: true }).click();
     await expect(form.getByText("Expense saved.")).toBeVisible({
       timeout: 20_000,
@@ -84,23 +84,28 @@ test.describe("Phase 3 money extras", () => {
     await expect(form.getByText("Expense saved.")).toBeVisible({
       timeout: 20_000,
     });
+    await page.getByRole("tab", { name: "History", exact: true }).click();
     await expect(page.getByText(/-(PKR|USD) 700\.00/).first()).toBeVisible({
       timeout: 20_000,
     });
 
+    await page.getByRole("tab", { name: "Add", exact: true }).click();
     await form.getByLabel("Amount").fill("50");
     await form.getByLabel("Description (optional)").fill(`${note} tag`);
+    await form.getByTestId("money-more-options").locator("summary").click();
     await form.getByLabel("Tags (optional)").fill(tag);
     await form.getByRole("button", { name: "Save", exact: true }).click();
     await expect(form.getByText("Expense saved.")).toBeVisible({
       timeout: 20_000,
     });
 
+    await page.getByRole("tab", { name: "History", exact: true }).click();
     const tagChip = page.getByTestId("tag-chip").filter({ hasText: tag }).first();
     await expect(tagChip).toBeVisible({ timeout: 20_000 });
     await tagChip.click();
     await expect(tagChip).toHaveAttribute("aria-pressed", "true");
 
+    await page.getByRole("tab", { name: "Overview", exact: true }).click();
     await expect(
       page.getByRole("img", { name: /Daily spending heatmap/ }),
     ).toBeVisible();
@@ -116,6 +121,7 @@ test.describe("Phase 3 money extras", () => {
 
     await page.goto("/money");
     await expect(page.getByRole("heading", { name: "Money" })).toBeVisible();
+    await page.getByRole("tab", { name: "Budgets", exact: true }).click();
 
     const section = page
       .locator("section")

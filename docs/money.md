@@ -4,9 +4,16 @@ Status: review spec. Balances, monthly analytics, budgets, cashflow, and FX look
 
 ## Screens and states
 
-The Money screen is month-based. A month switcher accepts any past or future month, with previous, next, and This month controls. The dashboard shows spent, income, net, savings rate, daily average, and current-month projected month-end. It also shows spending by category, a heatmap of daily spending, a six-month sparkline and history, a budget watch list, deterministic insights, an expense/income entry form with repeat chips, a copy-last control, a small amount calculator, and tags, recurring expenses, editable budgets, a month-scoped transaction list with tag totals, an fx rate card when USD data exists, Accounts, Categories, and a link to savings funds on the same route. Savings presentation is in `docs/savings.md`.
+The Money screen is split into six tabs: Overview, Add, Targets, History, Budgets, and Setup. A short line under the tab row says what the open tab is for. Only the open tab shows its content. The month switcher accepts any past or future month, with previous, next, and This month controls, and it shows on Overview, History, and Budgets.
 
-Selecting a category row filters the transaction list to that category. Converted analytics show "Partial" and the excluded currencies when a needed fx rate is missing.
+- Overview holds the dashboard: spent, income, net, savings rate, daily average, and current-month projected month-end; spending by category with a budget watch list and deterministic insights; a heatmap of daily spending; and a six-month sparkline and history.
+- Add holds the expense/income entry form with repeat chips, a copy-last control, a small amount calculator, and tags. Date, payment method, and tags sit under "More options".
+- Targets holds the target cards, the deposit form, and the add-target form.
+- History holds the month-scoped transaction list with tag totals, filters, and search.
+- Budgets holds editable budgets and recurring expenses.
+- Setup holds Accounts, Categories, Savings funds, and the fx rate card when USD data exists.
+
+Savings presentation is in `docs/savings.md`. Selecting a category row in Overview opens History filtered to that category. Converted analytics show "Partial" and the excluded currencies when a needed fx rate is missing.
 
 ### Accounts
 
@@ -14,7 +21,7 @@ Each account shows name, currency, opening balance, and derived balance from `se
 
 ### Targets
 
-Targets sit above the entry form and track pots such as a monthly allowance, a committee, or an investment. Starter targets (Monthly Allowance, Committee, Investment) are seeded once for an owner with none. Each card shows deposited, spent, balance, this-month spent, a progress bar, and Deposit and Archive buttons. The deposit form takes target, account, amount, category, date, and note; a deposit writes an income entry tagged with the target, so it adds to the account balance and to income for the month. The entry form has a "Pay from target (optional)" picker for expenses; picking a target shows the balance after the payment in a hint line. The transaction list shows the target on each row, and an "All targets" filter narrows the list. New targets take name, kind, and currency.
+Targets sit on the Targets tab and track pots such as a monthly allowance, a committee, or an investment. Starter targets (Monthly Allowance, Committee, Investment) are seeded once for an owner with none. Each card shows deposited, spent, balance, this-month spent, a progress bar, and Deposit and Archive buttons. The deposit form takes target, account when more than one account exists, amount, date, and note; a deposit writes an income entry under the Other Income category (or the first income category) tagged with the target, so it adds to the account balance and to income for the month. The entry form has a "Pay from target (optional)" picker for expenses; picking a target shows the balance after the payment in a hint line. The transaction list shows the target on each row, and an "All targets" filter narrows the list. New targets take name, kind, and currency.
 
 ### Ledger
 
