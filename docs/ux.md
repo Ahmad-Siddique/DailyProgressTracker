@@ -53,7 +53,7 @@ A header control opens the AI panel. Opening it from a goal preselects that goal
 
 ### Settings
 
-- Theme: light, dark, system.
+- Theme: a mode row (system, light, dark) and a gallery of 14 built-in looks (sandstone, ink, aurora, neon-tokyo, sakura, emerald, ocean, sunset, dracula, nord, lavender, espresso, royal, matrix). A pick saves at once and applies `data-theme` plus the light or dark class on the document before paint on the next load. Legacy `light` shows as sandstone, `dark` as ink, and `system` follows the device with the default look for that mode.
 - Timezone: IANA list, default `Asia/Karachi`. Saving a change warns that stored wall dates stay as written and later month boundaries use the new zone.
 - Reporting currency: PKR or USD. Default PKR.
 - Exchange rate: "Set rate" for today, and a separate "Replace rate on date" that shows warning A-9 before it writes.

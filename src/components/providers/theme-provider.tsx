@@ -1,8 +1,13 @@
 "use client";
 
 import * as React from "react";
+import type { Theme } from "@/types/database";
+import {
+  resolveThemeSetting,
+  type ThemeMode,
+} from "@/lib/themes";
 
-export type ThemeSetting = "light" | "dark" | "system";
+export type ThemeSetting = Theme;
 
 type ThemeProviderProps = {
   children: React.ReactNode;
@@ -16,24 +21,27 @@ type ThemeProviderProps = {
 
 type ThemeContextValue = {
   theme: ThemeSetting;
-  resolvedTheme: "light" | "dark";
+  resolvedTheme: ThemeMode;
   setTheme: (theme: ThemeSetting) => void;
 };
 
 const ThemeContext = React.createContext<ThemeContextValue | null>(null);
 
-function systemTheme(): "light" | "dark" {
+function systemTheme(): ThemeMode {
   if (typeof window === "undefined") return "light";
   return window.matchMedia("(prefers-color-scheme: dark)").matches
     ? "dark"
     : "light";
 }
 
-function applyClass(theme: ThemeSetting) {
+/** Sets the mode class, the data-theme id and native control colors. */
+function applyTheme(theme: ThemeSetting) {
   const root = document.documentElement;
-  const resolved = theme === "system" ? systemTheme() : theme;
+  const { mode, themeId } = resolveThemeSetting(theme, systemTheme());
   root.classList.remove("light", "dark");
-  root.classList.add(resolved);
+  root.classList.add(mode);
+  root.dataset.theme = themeId;
+  root.style.colorScheme = mode;
 }
 
 export function ThemeProvider({
@@ -45,25 +53,23 @@ export function ThemeProvider({
   const [theme, setThemeState] = React.useState<ThemeSetting>(() =>
     sourceTheme ?? defaultTheme,
   );
-  const [resolvedTheme, setResolvedTheme] = React.useState<"light" | "dark">(
-    "light",
-  );
+  const [resolvedTheme, setResolvedTheme] = React.useState<ThemeMode>("light");
 
   React.useEffect(() => {
     const stored = localStorage.getItem(storageKey) as ThemeSetting | null;
     const initial = sourceTheme ?? stored ?? defaultTheme;
     setThemeState(initial);
-    applyClass(initial);
-    setResolvedTheme(initial === "system" ? systemTheme() : initial);
+    applyTheme(initial);
+    setResolvedTheme(resolveThemeSetting(initial, systemTheme()).mode);
   }, [defaultTheme, sourceTheme, storageKey]);
 
   React.useEffect(() => {
-    applyClass(theme);
-    setResolvedTheme(theme === "system" ? systemTheme() : theme);
+    applyTheme(theme);
+    setResolvedTheme(resolveThemeSetting(theme, systemTheme()).mode);
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = () => {
       if (theme === "system") {
-        applyClass("system");
+        applyTheme("system");
         setResolvedTheme(systemTheme());
       }
     };

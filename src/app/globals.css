@@ -46,6 +46,287 @@
     --glow: 36 70% 50%;
   }
 
+  /* Built-in themes. data-theme on <html> wins over :root and .dark. */
+  html[data-theme="sandstone"] {
+    --background: 40 20% 98%;
+    --foreground: 30 10% 12%;
+    --card: 40 25% 99%;
+    --card-foreground: 30 10% 12%;
+    --primary: 32 62% 36%;
+    --primary-foreground: 40 30% 98%;
+    --muted: 38 14% 92%;
+    --muted-foreground: 30 8% 40%;
+    --accent: 32 55% 94%;
+    --accent-foreground: 32 50% 28%;
+    --destructive: 4 72% 48%;
+    --destructive-foreground: 40 30% 98%;
+    --border: 35 12% 88%;
+    --input: 35 12% 88%;
+    --ring: 32 62% 36%;
+    --surface-elevated: 0 0% 100% / 0.72;
+    --glow: 32 80% 55%;
+  }
+
+  html[data-theme="ink"] {
+    --background: 28 12% 8%;
+    --foreground: 40 18% 94%;
+    --card: 28 10% 11%;
+    --card-foreground: 40 18% 94%;
+    --primary: 36 68% 58%;
+    --primary-foreground: 28 12% 8%;
+    --muted: 28 8% 16%;
+    --muted-foreground: 35 10% 68%;
+    --accent: 32 30% 18%;
+    --accent-foreground: 36 68% 72%;
+    --destructive: 4 62% 52%;
+    --destructive-foreground: 40 18% 94%;
+    --border: 28 8% 20%;
+    --input: 28 8% 20%;
+    --ring: 36 68% 58%;
+    --surface-elevated: 28 10% 12% / 0.85;
+    --glow: 36 70% 50%;
+  }
+
+  html[data-theme="aurora"] {
+    --background: 222 42% 8%;
+    --foreground: 200 25% 94%;
+    --card: 224 34% 11%;
+    --card-foreground: 200 25% 94%;
+    --primary: 162 72% 52%;
+    --primary-foreground: 222 45% 8%;
+    --muted: 223 22% 16%;
+    --muted-foreground: 210 18% 72%;
+    --accent: 262 42% 24%;
+    --accent-foreground: 160 70% 80%;
+    --destructive: 350 70% 58%;
+    --destructive-foreground: 222 42% 8%;
+    --border: 222 20% 21%;
+    --input: 222 20% 21%;
+    --ring: 162 72% 52%;
+    --surface-elevated: 224 34% 12% / 0.85;
+    --glow: 160 80% 50%;
+  }
+
+  html[data-theme="neon-tokyo"] {
+    --background: 260 26% 6%;
+    --foreground: 300 15% 95%;
+    --card: 260 22% 9%;
+    --card-foreground: 300 15% 95%;
+    --primary: 328 100% 62%;
+    --primary-foreground: 260 26% 6%;
+    --muted: 258 18% 15%;
+    --muted-foreground: 265 15% 74%;
+    --accent: 190 70% 20%;
+    --accent-foreground: 185 90% 74%;
+    --destructive: 0 85% 62%;
+    --destructive-foreground: 260 26% 6%;
+    --border: 262 20% 20%;
+    --input: 262 20% 20%;
+    --ring: 328 100% 62%;
+    --surface-elevated: 260 22% 10% / 0.85;
+    --glow: 190 95% 55%;
+  }
+
+  html[data-theme="sakura"] {
+    --background: 345 60% 97%;
+    --foreground: 335 25% 18%;
+    --card: 345 70% 99%;
+    --card-foreground: 335 25% 18%;
+    --primary: 340 65% 46%;
+    --primary-foreground: 345 60% 98%;
+    --muted: 342 35% 93%;
+    --muted-foreground: 335 12% 38%;
+    --accent: 342 70% 93%;
+    --accent-foreground: 338 55% 32%;
+    --destructive: 0 70% 48%;
+    --destructive-foreground: 345 60% 98%;
+    --border: 340 25% 88%;
+    --input: 340 25% 88%;
+    --ring: 340 65% 46%;
+    --surface-elevated: 0 0% 100% / 0.72;
+    --glow: 335 80% 65%;
+  }
+
+  html[data-theme="emerald"] {
+    --background: 160 30% 7%;
+    --foreground: 150 18% 94%;
+    --card: 160 24% 10%;
+    --card-foreground: 150 18% 94%;
+    --primary: 152 65% 48%;
+    --primary-foreground: 160 30% 7%;
+    --muted: 160 16% 15%;
+    --muted-foreground: 150 12% 70%;
+    --accent: 150 30% 18%;
+    --accent-foreground: 145 60% 74%;
+    --destructive: 4 68% 56%;
+    --destructive-foreground: 160 30% 7%;
+    --border: 160 14% 20%;
+    --input: 160 14% 20%;
+    --ring: 152 65% 48%;
+    --surface-elevated: 160 24% 11% / 0.85;
+    --glow: 48 80% 55%;
+  }
+
+  html[data-theme="ocean"] {
+    --background: 210 55% 7%;
+    --foreground: 195 25% 94%;
+    --card: 212 45% 10%;
+    --card-foreground: 195 25% 94%;
+    --primary: 190 85% 52%;
+    --primary-foreground: 212 55% 8%;
+    --muted: 212 28% 15%;
+    --muted-foreground: 200 15% 70%;
+    --accent: 215 45% 20%;
+    --accent-foreground: 190 75% 76%;
+    --destructive: 355 72% 58%;
+    --destructive-foreground: 210 55% 7%;
+    --border: 212 25% 20%;
+    --input: 212 25% 20%;
+    --ring: 190 85% 52%;
+    --surface-elevated: 212 45% 11% / 0.85;
+    --glow: 190 90% 50%;
+  }
+
+  html[data-theme="sunset"] {
+    --background: 280 25% 8%;
+    --foreground: 30 25% 95%;
+    --card: 285 22% 11%;
+    --card-foreground: 30 25% 95%;
+    --primary: 24 90% 58%;
+    --primary-foreground: 280 25% 8%;
+    --muted: 282 16% 16%;
+    --muted-foreground: 25 15% 72%;
+    --accent: 320 40% 22%;
+    --accent-foreground: 30 85% 76%;
+    --destructive: 350 70% 58%;
+    --destructive-foreground: 280 25% 8%;
+    --border: 283 16% 21%;
+    --input: 283 16% 21%;
+    --ring: 24 90% 58%;
+    --surface-elevated: 285 22% 12% / 0.85;
+    --glow: 18 95% 55%;
+  }
+
+  html[data-theme="dracula"] {
+    --background: 231 15% 18%;
+    --foreground: 60 30% 96%;
+    --card: 232 14% 22%;
+    --card-foreground: 60 30% 96%;
+    --primary: 326 100% 74%;
+    --primary-foreground: 231 15% 14%;
+    --muted: 232 12% 27%;
+    --muted-foreground: 228 14% 74%;
+    --accent: 255 35% 30%;
+    --accent-foreground: 255 92% 85%;
+    --destructive: 0 100% 67%;
+    --destructive-foreground: 231 15% 14%;
+    --border: 232 12% 30%;
+    --input: 232 12% 30%;
+    --ring: 326 100% 74%;
+    --surface-elevated: 232 14% 24% / 0.85;
+    --glow: 265 85% 70%;
+  }
+
+  html[data-theme="nord"] {
+    --background: 210 30% 94%;
+    --foreground: 220 25% 20%;
+    --card: 210 35% 98%;
+    --card-foreground: 220 25% 20%;
+    --primary: 210 55% 36%;
+    --primary-foreground: 210 40% 98%;
+    --muted: 210 22% 88%;
+    --muted-foreground: 220 14% 38%;
+    --accent: 200 40% 88%;
+    --accent-foreground: 210 50% 26%;
+    --destructive: 355 62% 46%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 213 22% 82%;
+    --input: 213 22% 82%;
+    --ring: 210 55% 36%;
+    --surface-elevated: 0 0% 100% / 0.72;
+    --glow: 200 70% 55%;
+  }
+
+  html[data-theme="lavender"] {
+    --background: 260 50% 97%;
+    --foreground: 258 28% 18%;
+    --card: 260 60% 99%;
+    --card-foreground: 258 28% 18%;
+    --primary: 262 62% 48%;
+    --primary-foreground: 260 50% 98%;
+    --muted: 260 30% 93%;
+    --muted-foreground: 258 14% 42%;
+    --accent: 262 55% 94%;
+    --accent-foreground: 262 48% 34%;
+    --destructive: 350 68% 48%;
+    --destructive-foreground: 260 50% 98%;
+    --border: 260 25% 88%;
+    --input: 260 25% 88%;
+    --ring: 262 62% 48%;
+    --surface-elevated: 0 0% 100% / 0.72;
+    --glow: 270 80% 65%;
+  }
+
+  html[data-theme="espresso"] {
+    --background: 33 35% 93%;
+    --foreground: 25 32% 15%;
+    --card: 36 42% 97%;
+    --card-foreground: 25 32% 15%;
+    --primary: 24 55% 32%;
+    --primary-foreground: 36 45% 97%;
+    --muted: 33 22% 86%;
+    --muted-foreground: 25 15% 36%;
+    --accent: 30 40% 87%;
+    --accent-foreground: 24 50% 25%;
+    --destructive: 5 65% 44%;
+    --destructive-foreground: 36 45% 97%;
+    --border: 32 22% 80%;
+    --input: 32 22% 80%;
+    --ring: 24 55% 32%;
+    --surface-elevated: 0 0% 100% / 0.65;
+    --glow: 28 70% 50%;
+  }
+
+  html[data-theme="royal"] {
+    --background: 265 40% 8%;
+    --foreground: 45 35% 94%;
+    --card: 266 32% 11%;
+    --card-foreground: 45 35% 94%;
+    --primary: 43 85% 56%;
+    --primary-foreground: 265 40% 8%;
+    --muted: 266 20% 16%;
+    --muted-foreground: 45 20% 72%;
+    --accent: 268 40% 21%;
+    --accent-foreground: 43 80% 76%;
+    --destructive: 350 68% 56%;
+    --destructive-foreground: 265 40% 8%;
+    --border: 266 20% 21%;
+    --input: 266 20% 21%;
+    --ring: 43 85% 56%;
+    --surface-elevated: 266 32% 12% / 0.85;
+    --glow: 280 75% 55%;
+  }
+
+  html[data-theme="matrix"] {
+    --background: 150 24% 4%;
+    --foreground: 130 30% 90%;
+    --card: 150 20% 7%;
+    --card-foreground: 130 30% 90%;
+    --primary: 142 74% 50%;
+    --primary-foreground: 150 26% 4%;
+    --muted: 150 14% 12%;
+    --muted-foreground: 135 15% 64%;
+    --accent: 140 35% 15%;
+    --accent-foreground: 135 70% 72%;
+    --destructive: 0 75% 56%;
+    --destructive-foreground: 150 24% 4%;
+    --border: 150 15% 16%;
+    --input: 150 15% 16%;
+    --ring: 142 74% 50%;
+    --surface-elevated: 150 20% 8% / 0.85;
+    --glow: 135 85% 45%;
+  }
+
   * {
     @apply border-border;
   }
@@ -97,6 +378,81 @@
         transparent 50%
       ),
       radial-gradient(600px 400px at 0% 100%, hsl(28 8% 14%), transparent 60%);
+  }
+
+  /* Per-theme atmosphere layers. */
+  html[data-theme="aurora"] body {
+    background-image:
+      radial-gradient(900px 520px at 100% 0%, hsl(162 80% 45% / 0.22), transparent 55%),
+      radial-gradient(700px 480px at 0% 100%, hsl(265 75% 58% / 0.28), transparent 55%),
+      radial-gradient(600px 400px at 50% 110%, hsl(210 80% 50% / 0.12), transparent 60%);
+  }
+  html[data-theme="neon-tokyo"] body {
+    background-image:
+      radial-gradient(820px 480px at 100% -10%, hsl(328 100% 60% / 0.22), transparent 55%),
+      radial-gradient(700px 480px at -10% 100%, hsl(190 95% 55% / 0.2), transparent 55%),
+      linear-gradient(180deg, hsl(260 26% 6%), hsl(264 30% 8%));
+  }
+  html[data-theme="sakura"] body {
+    background-image:
+      radial-gradient(900px 520px at 100% -10%, hsl(340 85% 80% / 0.55), transparent 55%),
+      radial-gradient(700px 460px at -10% 100%, hsl(320 75% 86% / 0.5), transparent 55%),
+      linear-gradient(160deg, hsl(345 60% 97%), hsl(340 55% 95%));
+  }
+  html[data-theme="emerald"] body {
+    background-image:
+      radial-gradient(880px 500px at 100% 0%, hsl(152 70% 45% / 0.22), transparent 55%),
+      radial-gradient(640px 420px at 0% 100%, hsl(48 85% 55% / 0.12), transparent 55%),
+      linear-gradient(180deg, hsl(160 30% 7%), hsl(158 28% 9%));
+  }
+  html[data-theme="ocean"] body {
+    background-image:
+      radial-gradient(900px 520px at 100% -10%, hsl(190 90% 50% / 0.22), transparent 55%),
+      radial-gradient(720px 460px at -10% 100%, hsl(220 85% 55% / 0.18), transparent 55%),
+      linear-gradient(180deg, hsl(210 55% 7%), hsl(214 55% 9%));
+  }
+  html[data-theme="sunset"] body {
+    background-image:
+      radial-gradient(860px 500px at 88% 0%, hsl(24 95% 58% / 0.26), transparent 55%),
+      radial-gradient(720px 480px at 8% 100%, hsl(320 70% 55% / 0.22), transparent 55%),
+      linear-gradient(180deg, hsl(280 25% 8%), hsl(285 28% 10%));
+  }
+  html[data-theme="dracula"] body {
+    background-image:
+      radial-gradient(860px 500px at 100% 0%, hsl(326 100% 70% / 0.14), transparent 55%),
+      radial-gradient(700px 460px at 0% 100%, hsl(265 85% 65% / 0.16), transparent 55%),
+      linear-gradient(180deg, hsl(231 15% 18%), hsl(232 14% 15%));
+  }
+  html[data-theme="nord"] body {
+    background-image:
+      radial-gradient(900px 520px at 100% -10%, hsl(200 85% 80% / 0.6), transparent 55%),
+      radial-gradient(700px 460px at -10% 100%, hsl(210 65% 84% / 0.55), transparent 55%),
+      linear-gradient(160deg, hsl(210 30% 94%), hsl(212 28% 92%));
+  }
+  html[data-theme="lavender"] body {
+    background-image:
+      radial-gradient(900px 520px at 100% -10%, hsl(270 85% 82% / 0.55), transparent 55%),
+      radial-gradient(700px 460px at -10% 100%, hsl(320 75% 88% / 0.5), transparent 55%),
+      linear-gradient(160deg, hsl(260 50% 97%), hsl(262 45% 95%));
+  }
+  html[data-theme="espresso"] body {
+    background-image:
+      radial-gradient(900px 520px at 100% -10%, hsl(28 70% 74% / 0.5), transparent 55%),
+      radial-gradient(680px 440px at -10% 100%, hsl(24 45% 72% / 0.35), transparent 55%),
+      linear-gradient(160deg, hsl(33 35% 93%), hsl(30 32% 90%));
+  }
+  html[data-theme="royal"] body {
+    background-image:
+      radial-gradient(880px 500px at 100% 0%, hsl(43 85% 55% / 0.16), transparent 55%),
+      radial-gradient(720px 480px at 0% 100%, hsl(280 80% 55% / 0.26), transparent 55%),
+      linear-gradient(180deg, hsl(265 40% 8%), hsl(266 42% 11%));
+  }
+  html[data-theme="matrix"] body {
+    background-image:
+      radial-gradient(860px 500px at 100% 0%, hsl(142 80% 45% / 0.18), transparent 55%),
+      radial-gradient(680px 440px at 0% 100%, hsl(142 80% 45% / 0.1), transparent 55%),
+      repeating-linear-gradient(0deg, hsl(142 80% 50% / 0.03) 0 1px, transparent 1px 4px),
+      linear-gradient(180deg, hsl(150 24% 4%), hsl(150 22% 6%));
   }
 
   :focus-visible {

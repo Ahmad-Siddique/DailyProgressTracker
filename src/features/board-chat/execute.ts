@@ -1130,6 +1130,7 @@ async function runCreateGoal(
 
   const titles = action.items ?? [];
   let addedItems = 0;
+  const items: Array<{ id: string; title: string; status: GoalItemStatus }> = [];
   if (titles.length > 0) {
     const rows = goalItemInserts(
       goalId,
@@ -1138,7 +1139,10 @@ async function runCreateGoal(
       [],
       new Date().toISOString(),
     );
-    const { error: itemsError } = await supabase.from("goal_items").insert(rows);
+    const { data: inserted, error: itemsError } = await supabase
+      .from("goal_items")
+      .insert(rows)
+      .select("id, title, status");
     if (itemsError) {
       // Never leave a goal behind without the sub-goals the reply promised.
       await supabase
@@ -1147,6 +1151,13 @@ async function runCreateGoal(
         .eq("owner_id", opts.userId)
         .eq("id", goalId);
       return failed(action, "I could not create that goal. Try again.");
+    }
+    for (const row of (inserted ?? []) as Row[]) {
+      items.push({
+        id: String(row.id),
+        title: String(row.title),
+        status: (row.status as GoalItemStatus) ?? "not_started",
+      });
     }
     addedItems = rows.length;
   }
@@ -1160,6 +1171,7 @@ async function runCreateGoal(
     status: "applied",
     message,
     goalId,
+    items,
     undo: { kind: "remove", table: "goals", ids: [goalId] },
   };
 }
@@ -1430,6 +1442,7 @@ async function runAddGoalItem(
     message: `Added “${action.title}” to goal “${goal.title}”`,
     goalId: goal.id,
     itemId,
+    items: [{ id: itemId, title: action.title, status: "not_started" }],
     undo: { kind: "remove", table: "goal_items", ids: [itemId] },
   };
 }
@@ -1456,19 +1469,28 @@ async function runAddGoalItems(
   const { data: inserted, error } = await supabase
     .from("goal_items")
     .insert(rows)
-    .select("id");
+    .select("id, title, status");
   if (error) {
     return failed(action, "I could not add those sub-goals. Try again.");
   }
-  const itemIds = ((inserted ?? []) as Row[])
+  const insertedRows = (inserted ?? []) as Row[];
+  const itemIds = insertedRows
     .map((row) => String(row.id))
     .filter(Boolean);
+  const items = insertedRows
+    .filter((row) => row.id != null)
+    .map((row) => ({
+      id: String(row.id),
+      title: String(row.title ?? ""),
+      status: (row.status as GoalItemStatus) ?? "not_started",
+    }));
   const message = `Added ${rows.length} sub-goal${rows.length === 1 ? "" : "s"} to goal “${goal.title}”`;
   return {
     action,
     status: "applied",
     message,
     goalId: goal.id,
+    ...(items.length > 0 ? { items } : {}),
     ...(itemIds.length > 0
       ? {
           itemIds,
@@ -1552,6 +1574,13 @@ async function runUpdateGoalItem(
     message,
     goalId: item.goalId,
     itemId: item.id,
+    items: [
+      {
+        id: item.id,
+        title: action.title ?? item.title,
+        status: action.status ?? item.status,
+      },
+    ],
     ...(changes.length > 0 ? { changes } : {}),
     undo: {
       kind: "columns",
@@ -1712,6 +1741,17 @@ async function runDeleteGoalItem(
   };
 }
 
+function runAskChoice(
+  action: Extract<BoardChatAction, { type: "ask_choice" }>,
+): BoardChatActionResult {
+  return {
+    action,
+    status: "needs_choice",
+    message: action.question,
+    choices: action.options,
+  };
+}
+
 export async function executeBoardChatAction(
   supabase: Sb,
   action: BoardChatAction,
@@ -1742,8 +1782,10 @@ export async function executeBoardChatAction(
       return runUpdateGoalItem(supabase, action, opts);
     case "delete_goal":
       return runDeleteGoal(supabase, action, opts);
-    default:
+    case "delete_goal_item":
       return runDeleteGoalItem(supabase, action, opts);
+    case "ask_choice":
+      return runAskChoice(action);
   }
 }
 

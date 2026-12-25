@@ -818,3 +818,52 @@ describe("board and goal action parsing", () => {
     ).toBe(true);
   });
 });
+
+describe("ask_choice action", () => {
+  it("parses a choice question with cleaned, deduped options", () => {
+    const parsed = parseBoardChatAction({
+      type: "ask_choice",
+      question: " How often should this habit run? ",
+      options: ["Daily", " weekly ", "Daily", "", "Monthly"],
+    });
+    expect(parsed).toEqual({
+      ok: true,
+      action: {
+        type: "ask_choice",
+        question: "How often should this habit run?",
+        options: ["Daily", "weekly", "Monthly"],
+      },
+    });
+  });
+
+  it("needs a question and at least two options", () => {
+    expect(
+      parseBoardChatAction({
+        type: "ask_choice",
+        question: "Pick one",
+        options: ["Only"],
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseBoardChatAction({ type: "ask_choice", question: "", options: ["A", "B"] })
+        .ok,
+    ).toBe(false);
+    expect(
+      parseBoardChatAction({ type: "ask_choice", options: ["A", "B"] }).ok,
+    ).toBe(false);
+  });
+
+  it("is allowed in goals chat and in resolve bodies", () => {
+    expect(GOAL_CHAT_ACTION_TYPES).toContain("ask_choice");
+    expect(
+      parseResolveBody({
+        kind: "resolve",
+        action: {
+          type: "ask_choice",
+          question: "Should it be daily or weekly?",
+          options: ["Daily", "Weekly"],
+        },
+      }).ok,
+    ).toBe(true);
+  });
+});

@@ -1,6 +1,7 @@
 import type { createClient } from "@/lib/supabase/client";
 import { uuid } from "@/lib/uuid";
 import { normalizePaymentMethod } from "./payment-methods";
+import { normalizeTargetKind, type TargetKind } from "./targets";
 
 type Supabase = ReturnType<typeof createClient>;
 
@@ -52,6 +53,7 @@ async function createLedgerEntry(
     note?: string | null;
     tags?: string[];
     paymentMethod?: string;
+    targetId?: string | null;
     baseVersion?: number;
   },
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
@@ -81,6 +83,7 @@ async function createLedgerEntry(
     note: input.note?.trim() ? input.note.trim() : null,
     tags: input.tags ?? [],
     payment_method: normalizePaymentMethod(input.paymentMethod),
+    target_id: input.targetId ?? null,
     version: input.baseVersion ?? 1,
   });
   if (error) return { ok: false, error: error.message };
@@ -98,6 +101,7 @@ export async function createExpense(
     note?: string | null;
     tags?: string[];
     paymentMethod?: string;
+    targetId?: string | null;
     baseVersion?: number;
   },
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
@@ -123,6 +127,7 @@ export async function createIncome(
     note?: string | null;
     tags?: string[];
     paymentMethod?: string;
+    targetId?: string | null;
     baseVersion?: number;
   },
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
@@ -134,6 +139,55 @@ export async function createIncome(
     });
   }
   return result;
+}
+
+export async function createTarget(
+  supabase: Supabase,
+  input: {
+    name: string;
+    kind: TargetKind;
+    currency: "PKR" | "USD";
+  },
+): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const name = input.name.trim();
+  if (!name) return { ok: false, error: "Target name is required." };
+  if (name.length > 40) {
+    return { ok: false, error: "Target name must be 40 characters or less." };
+  }
+  const user = await currentUserId(supabase);
+  if (!user.ok) return user;
+  const { data, error } = await supabase
+    .from("money_targets")
+    .insert({
+      owner_id: user.id,
+      name,
+      kind: normalizeTargetKind(input.kind),
+      currency: input.currency,
+    })
+    .select("id")
+    .single();
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, id: String((data as { id: string }).id) };
+}
+
+export async function archiveTarget(
+  supabase: Supabase,
+  targetId: string,
+  baseVersion: number,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { data, error } = await supabase
+    .from("money_targets")
+    .update({
+      archived_at: new Date().toISOString(),
+      version: baseVersion + 1,
+    })
+    .eq("id", targetId)
+    .eq("version", baseVersion)
+    .select("id")
+    .maybeSingle();
+  if (error) return { ok: false, error: error.message };
+  if (!data) return { ok: false, error: "Version conflict." };
+  return { ok: true };
 }
 
 export async function createRecurringRule(

@@ -21,7 +21,11 @@ import {
   normalizePaymentMethod,
   pickAccountIdForMethod,
 } from "./payment-methods";
-import { formatMinor, selectFrequentExpenses } from "./selectors";
+import {
+  formatMinor,
+  selectFrequentExpenses,
+  selectTargetSummaries,
+} from "./selectors";
 import { MAX_TAGS, parseTagInput } from "./tags";
 import type { MoneyData } from "./types";
 
@@ -78,6 +82,7 @@ export function EntryForm({
   const [paymentMethod, setPaymentMethod] = React.useState<string>(
     DEFAULT_PAYMENT_METHOD,
   );
+  const [targetId, setTargetId] = React.useState("");
   const [occurredOn, setOccurredOn] = React.useState(
     month === data.today.slice(0, 7) ? data.today : `${month}-01`,
   );
@@ -158,6 +163,39 @@ export function EntryForm({
       : null;
   const categoryLabel =
     activeCategories.find((c) => c.id === categoryId)?.name ?? "Category";
+  const targetOptions = React.useMemo(
+    () =>
+      data.targets.filter(
+        (target) => target.archivedAt == null && target.currency === currency,
+      ),
+    [data.targets, currency],
+  );
+  const resolvedTargetId = targetOptions.some((target) => target.id === targetId)
+    ? targetId
+    : "";
+  const targetSummaries = React.useMemo(
+    () => selectTargetSummaries(data.ledger, data.targets),
+    [data.ledger, data.targets],
+  );
+  const selectedTargetSummary =
+    targetSummaries.find(
+      (summary) => summary.targetId === resolvedTargetId,
+    ) ?? null;
+  const targetHint = selectedTargetSummary
+    ? `${selectedTargetSummary.name}: ${selectedTargetSummary.balanceDisplay} left${
+        previewMinor != null && kind === "expense"
+          ? ` · after this payment ${formatMinor(
+              selectedTargetSummary.balanceMinor - previewMinor,
+              currency,
+            )}`
+          : previewMinor != null && kind === "income"
+            ? ` · after this income ${formatMinor(
+                selectedTargetSummary.balanceMinor + previewMinor,
+                currency,
+              )}`
+            : ""
+      }`
+    : null;
 
   const canSave =
     online &&
@@ -173,6 +211,7 @@ export function EntryForm({
     amountMinor: bigint;
     note?: string | null;
     paymentMethod?: string | null;
+    targetId?: string | null;
   }) {
     const entryKind = entry.kind === "income" ? "income" : "expense";
     setKind(entryKind);
@@ -180,6 +219,7 @@ export function EntryForm({
     if (entry.paymentMethod) {
       setPaymentMethod(normalizePaymentMethod(entry.paymentMethod));
     }
+    setTargetId(entry.targetId ?? "");
     setAmount(formatMinorInput(entry.amountMinor));
     setAccountId(entry.accountId);
     if (entry.categoryId) {
@@ -220,6 +260,7 @@ export function EntryForm({
         note: description.trim() || null,
         tags: parsedTags,
         paymentMethod,
+        targetId: resolvedTargetId || null,
       };
       const result =
         kind === "expense"
@@ -288,6 +329,7 @@ export function EntryForm({
                     amountMinor: item.amountMinor,
                     note: item.description,
                     paymentMethod: item.paymentMethod,
+                    targetId: item.targetId,
                   })
                 }
                 className="db-tap-y rounded-full border border-border/80 bg-muted/60 px-3 py-1 text-xs transition-colors hover:border-primary/40 hover:bg-accent/60"
@@ -446,6 +488,43 @@ export function EntryForm({
               ))}
             </select>
           </div>
+          <div>
+            <Label htmlFor="money-target">
+              {kind === "expense"
+                ? "Pay from target (optional)"
+                : "Target (optional)"}
+            </Label>
+            <select
+              id="money-target"
+              className="db-input mt-1 w-full"
+              value={resolvedTargetId}
+              onChange={(e) => setTargetId(e.target.value)}
+              disabled={targetOptions.length === 0}
+            >
+              <option value="">
+                {targetOptions.length === 0 ? "No targets yet" : "No target"}
+              </option>
+              {targetOptions.map((target) => (
+                <option key={target.id} value={target.id}>
+                  {target.name}
+                </option>
+              ))}
+            </select>
+            {targetHint ? (
+              <p
+                className="mt-1 text-xs text-muted-foreground"
+                data-testid="money-target-hint"
+              >
+                {targetHint}
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {targetOptions.length === 0
+                  ? "Add a target above, such as Allowance or Committee."
+                  : "Which allowance, committee or investment is this money for?"}
+              </p>
+            )}
+          </div>
         </div>
 
         <div>
@@ -509,6 +588,14 @@ export function EntryForm({
             ·
           </span>
           <span>{paymentMethod}</span>
+          {selectedTargetSummary ? (
+            <>
+              <span aria-hidden className="text-muted-foreground">
+                ·
+              </span>
+              <span className="truncate">{selectedTargetSummary.name}</span>
+            </>
+          ) : null}
           <span aria-hidden className="text-muted-foreground">
             ·
           </span>

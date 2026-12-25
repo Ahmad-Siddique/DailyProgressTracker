@@ -93,7 +93,7 @@ Formatters `formatMinor`, `formatBudgetStatus`, `formatCashflow`, `formatGoalPro
 
 ### Tables
 
-`profiles` — `id` equals `auth.users.id`, `email`, `timezone`, `display_name`, `theme` (`light` | `dark` | `system`), `reporting_currency` (`PKR` default | `USD`), `reminders_enabled` default false, `hide_amounts_on_lock_screen` default true, `saved_chats_enabled` default false.
+`profiles` — `id` equals `auth.users.id`, `email`, `timezone`, `display_name`, `theme` (`system` | `light` | `dark` or a built-in theme id: `sandstone` | `ink` | `aurora` | `neon-tokyo` | `sakura` | `emerald` | `ocean` | `sunset` | `dracula` | `nord` | `lavender` | `espresso` | `royal` | `matrix`; legacy `light` shows as sandstone and `dark` shows as ink), `reporting_currency` (`PKR` default | `USD`), `reminders_enabled` default false, `hide_amounts_on_lock_screen` default true, `saved_chats_enabled` default false.
 
 `tasks` — `title` nonblank; `notes` nullable; `status` `backlog` | `todo` | `in_progress` | `done`; `priority` `low` | `normal` | `high` or null; `local_date` nullable; `start_time` nullable; `end_time` nullable; `goal_item_id` nullable; `position text` lexicographic rank; `completed_at`; `recurrence_template_id` nullable; `recurrence_date` nullable; `detached boolean` default false.
 
@@ -117,7 +117,9 @@ Checks: `start_time` requires `local_date`; `end_time` requires `start_time` and
 
 `transfer_groups` — header for one atomic pair.
 
-`ledger_entries` — `account_id`, `category_id` nullable, `kind` `expense` | `income` | `transfer`, `amount_minor bigint` check `> 0`, `currency` equal to the account currency, `occurred_on date`, `note` nullable, `voided_at` nullable, `transfer_group_id` nullable, `transfer_leg` `out` | `in` or null. A transfer leg has no category. A non-transfer has a category and a null transfer group.
+`ledger_entries` — `account_id`, `category_id` nullable, `kind` `expense` | `income` | `transfer`, `amount_minor bigint` check `> 0`, `currency` equal to the account currency, `occurred_on date`, `note` nullable, `voided_at` nullable, `transfer_group_id` nullable, `transfer_leg` `out` | `in` or null, `target_id` nullable references `money_targets` (only on `expense` or `income`). A transfer leg has no category or target. A non-transfer has a category and a null transfer group.
+
+`money_targets` — `name` nonblank, `kind` `allowance` | `committee` | `investment` | `savings` | `other`, `currency` `PKR` | `USD`, `archived_at` nullable. Balance is derived, not stored: tagged income minus tagged expenses (non-voided, non-transfer, same currency). A deposit is an income entry with `target_id`; a payment is an expense entry with `target_id`. RLS requires the account, category and target to belong to the same owner. Three starter targets (Monthly Allowance, Committee, Investment) are seeded for an owner with no targets.
 
 `budgets` — `category_id`, `month date`, `currency`, `amount_minor bigint` check `>= 0`, unique `(owner_id, category_id, month)`.
 
@@ -141,6 +143,8 @@ Reserved minor units = opening allocation + contributions − withdrawals − re
 - `tasks (owner_id, local_date)`
 - `tasks (goal_item_id)`
 - `ledger_entries (owner_id, occurred_on)` where `voided_at is null`
+- `ledger_entries (owner_id, target_id)` where `voided_at is null and target_id is not null`
+- `money_targets (owner_id)` where `archived_at is null`
 - `budgets (owner_id, month)`
 - `savings_entries (fund_id, occurred_on)`
 - `goal_entries (goal_id, occurred_on desc)`

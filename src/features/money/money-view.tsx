@@ -15,6 +15,7 @@ import {
 import { MonthDashboard } from "./month-dashboard";
 import { mapBudgetRow, mapFxRateRow, mapLedgerRow } from "./rows";
 import { EntryForm } from "./entry-form";
+import { TargetsCard } from "./targets-card";
 import { FxRateCard } from "./fx-rate-card";
 import { BudgetGrid } from "./budget-grid";
 import { TransactionList } from "./transaction-list";
@@ -70,6 +71,7 @@ export function MoneyView() {
       const supabase = createClient();
       const [
         { data: accounts },
+        { data: targets },
         { data: categories },
         { data: ledger },
         { data: budgets },
@@ -79,6 +81,10 @@ export function MoneyView() {
         { data: recurring },
       ] = await Promise.all([
         supabase.from("accounts").select("*").is("archived_at", null),
+        supabase
+          .from("money_targets")
+          .select("*")
+          .order("created_at", { ascending: true }),
         supabase.from("categories").select("*"),
         supabase.from("ledger_entries").select("*").order("occurred_on", {
           ascending: false,
@@ -117,6 +123,17 @@ export function MoneyView() {
             currency: a.currency as "PKR" | "USD",
             openingBalanceMinor: BigInt(String(a.opening_balance_minor)),
             version: Number(a.version ?? 1),
+          };
+        }),
+        targets: (targets ?? []).map((row) => {
+          const t = row as Record<string, unknown>;
+          return {
+            id: String(t.id),
+            name: String(t.name),
+            kind: t.kind as MoneyData["targets"][number]["kind"],
+            currency: t.currency as "PKR" | "USD",
+            archivedAt: t.archived_at ? String(t.archived_at) : null,
+            version: Number(t.version ?? 1),
           };
         }),
         categories: mappedCategories,
@@ -341,6 +358,7 @@ export function MoneyView() {
         onSelectCategory={setSelectedCategoryId}
       />
 
+      <TargetsCard data={data} month={activeMonth} onSaved={invalidate} />
       <EntryForm data={data} month={activeMonth} onSaved={invalidate} />
       <RecurringCard data={data} onSaved={invalidate} />
       <FxRateCard data={data} />

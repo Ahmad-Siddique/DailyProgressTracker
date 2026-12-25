@@ -24,7 +24,7 @@ loadLocalEnv();
 
 let cached: SupabaseClient | null | undefined;
 
-function adminClient(): SupabaseClient | null {
+export function adminClient(): SupabaseClient | null {
   if (cached !== undefined) return cached;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY;
@@ -65,6 +65,22 @@ export async function cleanupRecurringRows(
     .from("recurring_expenses")
     .delete()
     .like("description", `${prefix}%`);
+}
+
+/** Removes test targets and every ledger row tagged with them. */
+export async function cleanupTargets(namePrefix: string): Promise<void> {
+  const supabase = adminClient();
+  if (!supabase) return;
+  const { data } = await supabase
+    .from("money_targets")
+    .select("id")
+    .like("name", `${namePrefix}%`);
+  const ids = ((data ?? []) as Array<{ id: string }>).map((row) =>
+    String(row.id),
+  );
+  if (ids.length === 0) return;
+  await supabase.from("ledger_entries").delete().in("target_id", ids);
+  await supabase.from("money_targets").delete().in("id", ids);
 }
 
 export async function cleanupMoneyRows(

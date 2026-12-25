@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { followUpChips } from "../../src/features/board-chat/follow-ups";
+import {
+  answerChoicesFromText,
+  followUpChips,
+} from "../../src/features/board-chat/follow-ups";
 import {
   parseChatMarkdown,
   parseInline,
@@ -109,5 +112,57 @@ describe("follow-up chips", () => {
       goalContext,
     );
     expect(chips.map((chip) => chip.label)).toEqual(["New goal", "Plan sub-goals"]);
+  });
+
+  it("shows no follow-up chips while an answer choice is pending", () => {
+    expect(
+      followUpChips(
+        "goals",
+        [
+          result(
+            {
+              type: "ask_choice",
+              question: "How often?",
+              options: ["Daily", "Weekly", "Monthly"],
+            },
+            "needs_choice",
+          ),
+        ],
+        goalContext,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("answer chips from plain text", () => {
+  it("reads common option lists in a question", () => {
+    expect(
+      answerChoicesFromText("Should this habit be daily, weekly or monthly?"),
+    ).toEqual(["Daily", "Weekly", "Monthly"]);
+    expect(answerChoicesFromText("Pick one: Daily / Weekly / Monthly?")).toEqual([
+      "Daily",
+      "Weekly",
+      "Monthly",
+    ]);
+    expect(answerChoicesFromText("Do you want Daily, Weekly or Monthly?")).toEqual([
+      "Daily",
+      "Weekly",
+      "Monthly",
+    ]);
+    expect(answerChoicesFromText("Choose Cash or Easypaisa?")).toEqual([
+      "Cash",
+      "Easypaisa",
+    ]);
+  });
+
+  it("returns nothing for open questions and statements", () => {
+    expect(answerChoicesFromText("Which board should “Buy milk” go on?")).toEqual(
+      [],
+    );
+    expect(
+      answerChoicesFromText("Do you want to create a goal or a task?"),
+    ).toEqual([]);
+    expect(answerChoicesFromText("Here are ideas. No question.")).toEqual([]);
+    expect(answerChoicesFromText("Tell me what you want?")).toEqual([]);
   });
 });

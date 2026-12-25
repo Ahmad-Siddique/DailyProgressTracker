@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { QueryProvider } from "@/components/providers/query-provider";
+import { THEME_MODES } from "@/lib/themes";
 
 // Self-hosted latin variable fonts, loaded through next/font/local. A build
 // must not depend on a live Google Fonts fetch: Vercel builds failed in
@@ -52,7 +53,7 @@ export const viewport: Viewport = {
  * flash-free without reading the profile on the server, which used to cost an
  * auth call and a database read on every navigation.
  */
-const THEME_INIT_SCRIPT = `(function(){try{var stored=localStorage.getItem("dayboard-theme");var dark=window.matchMedia("(prefers-color-scheme: dark)").matches;var resolved=stored==="dark"||(stored!=="light"&&dark)?"dark":"light";var root=document.documentElement;root.classList.remove("light","dark");root.classList.add(resolved);}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var M=${JSON.stringify(THEME_MODES)};var stored=localStorage.getItem("dayboard-theme");var dark=window.matchMedia("(prefers-color-scheme: dark)").matches;var mode,id;if(stored==="light"){mode="light";id="sandstone";}else if(stored==="dark"){mode="dark";id="ink";}else if(stored&&M[stored]){mode=M[stored];id=stored;}else{mode=dark?"dark":"light";id=dark?"ink":"sandstone";}var root=document.documentElement;root.classList.remove("light","dark");root.classList.add(mode);root.setAttribute("data-theme",id);root.style.colorScheme=mode;}catch(e){}})();`;
 
 export default function RootLayout({
   children,

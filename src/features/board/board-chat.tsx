@@ -3,9 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Portal, useOverlayBehavior } from "@/components/ui/overlay";
 import type { Board } from "@/features/board/boards-api";
-import type { BoardChatActionResult } from "@/features/board-chat/types";
+import type {
+  BoardChatAction,
+  BoardChatActionResult,
+} from "@/features/board-chat/types";
 import { cn } from "@/lib/utils";
 import { playChatFeedback, primeChatAudio } from "./chat-feedback";
 import { ChatMarkdown } from "./chat-markdown";
@@ -21,7 +25,11 @@ import {
   type LiveReply,
   type UserMessage,
 } from "./chat-types";
-import { followUpChips, type FollowUpChip } from "@/features/board-chat/follow-ups";
+import {
+  answerChoicesFromText,
+  followUpChips,
+  type FollowUpChip,
+} from "@/features/board-chat/follow-ups";
 
 const ERROR_COPY: Record<string, string> = {
   free_model_unavailable:
@@ -189,6 +197,7 @@ function actionIcon(status: BoardChatActionResult["status"]): string {
   if (status === "applied") return "✓";
   if (status === "needs_board") return "🗂️";
   if (status === "needs_confirm") return "⚠";
+  if (status === "needs_choice") return "❓";
   if (status === "cancelled") return "×";
   if (status === "undone") return "↺";
   return "!";
@@ -344,6 +353,7 @@ function ActionCard({
   index,
   interactive,
   resolving,
+  quickBusy,
   boards,
   currentBoardId,
   nowTick,
@@ -352,12 +362,15 @@ function ActionCard({
   onCancel,
   onViewBoard,
   onUndo,
+  onAnswer,
+  onQuickAction,
 }: {
   result: BoardChatActionResult;
   messageId: string;
   index: number;
   interactive: boolean;
   resolving: boolean;
+  quickBusy: boolean;
   boards: Array<{ id: string; name: string; emoji: string }>;
   currentBoardId: string | null;
   nowTick: number;
@@ -366,8 +379,28 @@ function ActionCard({
   onCancel: (messageId: string, index: number) => void;
   onViewBoard: (boardId: string) => void;
   onUndo: (messageId: string, index: number) => void;
+  onAnswer: (messageId: string, index: number, choice: string) => void;
+  onQuickAction: (
+    messageId: string,
+    index: number,
+    action: BoardChatAction,
+  ) => Promise<boolean>;
 }) {
+  const [adding, setAdding] = React.useState(false);
+  const [newItemTitle, setNewItemTitle] = React.useState("");
   const status = result.status;
+  const items = status === "applied" && Array.isArray(result.items) ? result.items : [];
+  const showQuickAdd =
+    interactive &&
+    status === "applied" &&
+    !!result.goalId &&
+    Array.isArray(result.items) &&
+    result.action.type !== "delete_goal";
+  const showChoice =
+    interactive &&
+    status === "needs_choice" &&
+    Array.isArray(result.choices) &&
+    result.choices.length > 0;
   const showBoardChips =
     interactive &&
     status === "needs_board" &&
@@ -389,6 +422,30 @@ function ActionCard({
       ? Math.max(0, Math.ceil((result.undoExpiresAt - nowTick) / 1000))
       : 0;
   const showUndo = interactive && status === "applied" && undoLeft > 0;
+
+  async function markItemDone(itemId: string) {
+    if (!result.goalId || quickBusy) return;
+    await onQuickAction(messageId, index, {
+      type: "update_goal_item",
+      itemId,
+      status: "done",
+    });
+  }
+
+  async function submitNewItem(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const title = newItemTitle.trim();
+    if (!title || !result.goalId || quickBusy) return;
+    const ok = await onQuickAction(messageId, index, {
+      type: "add_goal_item",
+      goalId: result.goalId,
+      title,
+    });
+    if (ok) {
+      setNewItemTitle("");
+      setAdding(false);
+    }
+  }
 
   return (
     <div
@@ -429,6 +486,120 @@ function ActionCard({
                 </li>
               ))}
             </ul>
+          ) : null}
+          {items.length > 0 ? (
+            <ul className="mt-2 space-y-1" data-testid="chat-card-items">
+              {items.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/60 px-2 py-1 text-xs"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span aria-hidden="true">
+                      {item.status === "done" ? "✅" : "○"}
+                    </span>
+                    <span
+                      className={cn(
+                        "break-words",
+                        item.status === "done" &&
+                          "text-muted-foreground line-through",
+                      )}
+                    >
+                      {item.title}
+                    </span>
+                  </span>
+                  {interactive && item.status !== "done" ? (
+                    <button
+                      type="button"
+                      data-testid="chat-item-done"
+                      aria-label={`Mark “${item.title}” done`}
+                      disabled={quickBusy}
+                      className="db-tap-y shrink-0 rounded-full border border-primary/40 bg-card px-2.5 text-[0.7rem] font-medium transition-colors hover:bg-accent/60 disabled:opacity-50"
+                      onClick={() => void markItemDone(item.id)}
+                    >
+                      Mark done
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {showQuickAdd ? (
+            adding ? (
+              <form
+                className="mt-2 flex flex-wrap items-center gap-1.5"
+                onSubmit={(event) => void submitNewItem(event)}
+              >
+                <Input
+                  aria-label="New sub-goal title"
+                  className="h-9 min-w-0 flex-1 text-xs"
+                  placeholder="Another sub-goal…"
+                  maxLength={200}
+                  autoFocus
+                  disabled={quickBusy}
+                  value={newItemTitle}
+                  onChange={(event) => setNewItemTitle(event.target.value)}
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={quickBusy || !newItemTitle.trim()}
+                >
+                  {quickBusy ? "Adding…" : "Add"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={quickBusy}
+                  onClick={() => {
+                    setAdding(false);
+                    setNewItemTitle("");
+                  }}
+                >
+                  Cancel
+                </Button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                data-testid="chat-add-subgoal"
+                disabled={quickBusy}
+                className="db-tap-y mt-2 inline-flex items-center gap-1 rounded-full border border-primary/30 bg-background/70 px-3 text-xs font-medium transition-colors hover:border-primary/50 hover:bg-accent/60 disabled:opacity-50"
+                onClick={() => setAdding(true)}
+              >
+                <span aria-hidden="true">+</span> Add another sub-goal
+              </button>
+            )
+          ) : null}
+          {showChoice ? (
+            <div
+              role="group"
+              aria-label="Choose an answer"
+              className="mt-2 flex flex-wrap gap-2"
+            >
+              {result.choices!.map((choice) => {
+                const picked = result.answered === choice;
+                return (
+                  <button
+                    key={choice}
+                    type="button"
+                    data-testid="chat-answer-chip"
+                    disabled={resolving || result.answered != null}
+                    aria-pressed={picked}
+                    className={cn(
+                      "min-h-11 rounded-full border px-3 text-xs font-medium transition-colors disabled:opacity-60 md:min-h-9",
+                      picked
+                        ? "border-primary/60 bg-accent text-accent-foreground"
+                        : "border-primary/30 bg-background/70 hover:border-primary/50 hover:bg-accent/60",
+                    )}
+                    onClick={() => onAnswer(messageId, index, choice)}
+                  >
+                    {choice}
+                  </button>
+                );
+              })}
+            </div>
           ) : null}
           {showBoardChips ? (
             <div className="mt-2 flex flex-wrap gap-2">
@@ -512,12 +683,14 @@ function AssistantBubble({
   messageId,
   interactive,
   resolvingKey,
+  quickBusyKey,
   boards,
   currentBoardId,
   indicatorLabel,
   pendingApply,
   actionBlock,
   followUps,
+  answerChoices,
   nowTick,
   undoingKey,
   onResolve,
@@ -525,6 +698,9 @@ function AssistantBubble({
   onViewBoard,
   onFollowUp,
   onUndo,
+  onAnswer,
+  onAnswerChoice,
+  onQuickAction,
 }: {
   text: string;
   results: BoardChatActionResult[];
@@ -533,12 +709,14 @@ function AssistantBubble({
   messageId: string;
   interactive: boolean;
   resolvingKey: string | null;
+  quickBusyKey?: string | null;
   boards: Array<{ id: string; name: string; emoji: string }>;
   currentBoardId: string | null;
   indicatorLabel?: string | null;
   pendingApply?: { total: number; done: number } | null;
   actionBlock?: string | null;
   followUps?: FollowUpChip[];
+  answerChoices?: string[];
   nowTick?: number;
   undoingKey?: string | null;
   onResolve: (messageId: string, index: number, boardId: string | null) => void;
@@ -546,6 +724,13 @@ function AssistantBubble({
   onViewBoard: (boardId: string) => void;
   onFollowUp?: (chip: FollowUpChip) => void;
   onUndo?: (messageId: string, index: number) => void;
+  onAnswer: (messageId: string, index: number, choice: string) => void;
+  onAnswerChoice?: (choice: string) => void;
+  onQuickAction: (
+    messageId: string,
+    index: number,
+    action: BoardChatAction,
+  ) => Promise<boolean>;
 }) {
   return (
     <div className="flex justify-start">
@@ -570,6 +755,7 @@ function AssistantBubble({
             index={index}
             interactive={interactive}
             resolving={resolvingKey === `${messageId}:${index}`}
+            quickBusy={quickBusyKey === `${messageId}:${index}`}
             boards={boards}
             currentBoardId={currentBoardId}
             nowTick={nowTick ?? 0}
@@ -578,6 +764,8 @@ function AssistantBubble({
             onCancel={onCancel}
             onViewBoard={onViewBoard}
             onUndo={onUndo ?? (() => {})}
+            onAnswer={onAnswer}
+            onQuickAction={onQuickAction}
           />
         ))}
         {pendingApply ? (
@@ -585,6 +773,25 @@ function AssistantBubble({
         ) : null}
         {notice ? (
           <p className="mt-2 text-xs text-muted-foreground">{notice}</p>
+        ) : null}
+        {interactive && !streaming && answerChoices && answerChoices.length > 0 ? (
+          <div
+            role="group"
+            aria-label="Pick an answer"
+            className="mt-2 flex flex-wrap gap-1.5"
+          >
+            {answerChoices.map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                data-testid="chat-answer-chip"
+                className="min-h-11 rounded-full border border-primary/30 bg-background/70 px-3 text-xs font-medium transition-colors hover:border-primary/50 hover:bg-accent/60 md:min-h-9"
+                onClick={() => onAnswerChoice?.(choice)}
+              >
+                {choice}
+              </button>
+            ))}
+          </div>
         ) : null}
         {interactive && !streaming && followUps && followUps.length > 0 ? (
           <div
@@ -662,6 +869,7 @@ export function BoardChat({
   const [error, setError] = React.useState<string | null>(null);
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [resolvingKey, setResolvingKey] = React.useState<string | null>(null);
+  const [quickBusyKey, setQuickBusyKey] = React.useState<string | null>(null);
   const [undoingKey, setUndoingKey] = React.useState<string | null>(null);
   const [hasUnread, setHasUnread] = React.useState(false);
   const [showJump, setShowJump] = React.useState(false);
@@ -711,15 +919,22 @@ export function BoardChat({
   const lastMessage = messages[messages.length - 1];
   const lastAssistant =
     lastMessage && lastMessage.role === "assistant" ? lastMessage : null;
+  const answerChoices = React.useMemo(() => {
+    if (!lastAssistant || streaming) return [];
+    if (lastAssistant.results.some((result) => result.status === "needs_choice")) {
+      return [];
+    }
+    return answerChoicesFromText(lastAssistant.text);
+  }, [lastAssistant, streaming]);
   const followUps = React.useMemo(
     () =>
-      lastAssistant && !streaming
+      lastAssistant && !streaming && answerChoices.length === 0
         ? followUpChips(scope, lastAssistant.results, {
             currentGoalId,
             currentGoalLabel,
           })
         : [],
-    [lastAssistant, scope, currentGoalId, currentGoalLabel, streaming],
+    [lastAssistant, scope, currentGoalId, currentGoalLabel, streaming, answerChoices],
   );
   const hasUndoPayload = messages.some(
     (message) =>
@@ -1035,6 +1250,130 @@ export function BoardChat({
     setError(null);
     setShowJump(false);
     void sendMessage(chip.prompt);
+  }
+
+  function onAnswerTextChoice(choice: string) {
+    if (streaming) return;
+    setEditingId(null);
+    setError(null);
+    setShowJump(false);
+    void sendMessage(choice);
+  }
+
+  function onAnswerCard(messageId: string, index: number, choice: string) {
+    if (streaming) return;
+    const current = messagesRef.current;
+    const next = current.map((message) => {
+      if (message.id !== messageId || message.role !== "assistant") return message;
+      return {
+        ...message,
+        results: message.results.map((entry, i) =>
+          i === index &&
+          entry.status === "needs_choice" &&
+          entry.answered == null
+            ? { ...entry, answered: choice }
+            : entry,
+        ),
+      };
+    });
+    messagesRef.current = next;
+    setMessages(next);
+    setEditingId(null);
+    setError(null);
+    setShowJump(false);
+    void sendMessage(choice);
+  }
+
+  async function runQuickAction(
+    messageId: string,
+    index: number,
+    action: BoardChatAction,
+  ): Promise<boolean> {
+    if (quickBusyKey) return false;
+    const message = messagesRef.current.find((m) => m.id === messageId);
+    if (!message || message.role !== "assistant") return false;
+    setQuickBusyKey(`${messageId}:${index}`);
+    setError(null);
+    try {
+      const res = await fetch("/api/board-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "resolve", action, boardId: null }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        result?: BoardChatActionResult;
+        error?: string;
+      };
+      if (!res.ok || !data.result) {
+        setError(
+          (data.error && ERROR_COPY[data.error]) ??
+            "Could not apply that change. Try again.",
+        );
+        return false;
+      }
+      if (data.result.status !== "applied") {
+        setError(data.result.message || "Could not apply that change. Try again.");
+        return false;
+      }
+      const applied: BoardChatActionResult = data.result.undo
+        ? { ...data.result, undoExpiresAt: Date.now() + UNDO_WINDOW_MS }
+        : data.result;
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== messageId || m.role !== "assistant") return m;
+          const results = m.results.map((entry) => {
+            if (
+              !Array.isArray(entry.items) ||
+              !entry.goalId ||
+              entry.goalId !== applied.goalId
+            ) {
+              return entry;
+            }
+            if (
+              action.type === "update_goal_item" &&
+              entry.items.some((item) => item.id === action.itemId)
+            ) {
+              return {
+                ...entry,
+                items: entry.items.map((item) =>
+                  item.id === action.itemId
+                    ? {
+                        ...item,
+                        ...(action.title ? { title: action.title } : {}),
+                        ...(action.status ? { status: action.status } : {}),
+                      }
+                    : item,
+                ),
+              };
+            }
+            if (
+              action.type === "add_goal_item" &&
+              applied.itemId &&
+              !entry.items.some((item) => item.id === applied.itemId)
+            ) {
+              const added = applied.items ?? [
+                {
+                  id: applied.itemId,
+                  title: action.title,
+                  status: "not_started" as const,
+                },
+              ];
+              return { ...entry, items: [...entry.items, ...added] };
+            }
+            return entry;
+          });
+          return { ...m, results: [...results, applied] };
+        }),
+      );
+      onTasksChanged();
+      playChatFeedback("applied", soundOnRef.current);
+      return true;
+    } catch {
+      setError("Could not apply that change. Check your connection and try again.");
+      return false;
+    } finally {
+      setQuickBusyKey(null);
+    }
   }
 
   function onStop() {
@@ -1408,6 +1747,7 @@ export function BoardChat({
                             actionBlock={message.actionBlock}
                             interactive
                             resolvingKey={resolvingKey}
+                            quickBusyKey={quickBusyKey}
                             undoingKey={undoingKey}
                             nowTick={nowTick}
                             boards={activeBoards}
@@ -1418,6 +1758,14 @@ export function BoardChat({
                             onCancel={cancelCard}
                             onViewBoard={onSelectBoard}
                             onUndo={(id, index) => void undoCard(id, index)}
+                            onAnswer={onAnswerCard}
+                            onAnswerChoice={onAnswerTextChoice}
+                            onQuickAction={runQuickAction}
+                            answerChoices={
+                              message.id === lastAssistant?.id
+                                ? answerChoices
+                                : undefined
+                            }
                             followUps={
                               message.id === lastAssistant?.id
                                 ? followUps
@@ -1445,6 +1793,8 @@ export function BoardChat({
                       onResolve={() => {}}
                       onCancel={() => {}}
                       onViewBoard={() => {}}
+                      onAnswer={() => {}}
+                      onQuickAction={async () => false}
                     />
                   ) : null}
                 </div>

@@ -7,6 +7,16 @@ import type {
   SavingsEntryRow,
   SavingsFundRow,
 } from "@/features/savings/selectors";
+import type { TargetKind } from "./targets";
+
+export type MoneyTarget = {
+  id: string;
+  name: string;
+  kind: TargetKind;
+  currency: "PKR" | "USD";
+  archivedAt: string | null;
+  version: number;
+};
 
 export type MoneyAccount = {
   id: string;
@@ -42,6 +52,7 @@ export type MoneyRecurring = {
 
 export type MoneyData = {
   accounts: MoneyAccount[];
+  targets: MoneyTarget[];
   categories: CategoryRow[];
   ledger: LedgerEntryRow[];
   budgets: MoneyBudget[];

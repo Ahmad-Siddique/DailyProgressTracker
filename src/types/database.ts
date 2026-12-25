@@ -6,7 +6,24 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
-export type Theme = "light" | "dark" | "system";
+export type Theme =
+  | "system"
+  | "light"
+  | "dark"
+  | "sandstone"
+  | "ink"
+  | "aurora"
+  | "neon-tokyo"
+  | "sakura"
+  | "emerald"
+  | "ocean"
+  | "sunset"
+  | "dracula"
+  | "nord"
+  | "lavender"
+  | "espresso"
+  | "royal"
+  | "matrix";
 export type ReportingCurrency = "PKR" | "USD";
 export type TaskStatus = "backlog" | "todo" | "in_progress" | "done";
 export type TaskPriority = "low" | "normal" | "high" | null;
@@ -427,6 +444,21 @@ export interface Database {
         Insert: Record<string, unknown>;
         Update: Record<string, unknown>;
       };
+      money_targets: {
+        Row: {
+          id: string;
+          owner_id: string;
+          name: string;
+          kind: "allowance" | "committee" | "investment" | "savings" | "other";
+          currency: "PKR" | "USD";
+          archived_at: string | null;
+          version: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+      };
       fx_rates: {
         Row: {
           id: string;
@@ -465,6 +497,7 @@ export interface Database {
           note: string | null;
           tags: string[];
           payment_method: string;
+          target_id: string | null;
           recurring_id: string | null;
           voided_at: string | null;
           transfer_group_id: string | null;

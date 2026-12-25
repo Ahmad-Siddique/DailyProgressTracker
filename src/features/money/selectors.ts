@@ -4,6 +4,7 @@ import {
   roundHalfAwayFromZero,
   type Currency,
 } from "./minor";
+import type { MoneyTarget } from "./types";
 
 export type { Currency } from "./minor";
 
@@ -20,6 +21,7 @@ export type LedgerEntryRow = {
   note?: string | null;
   tags?: string[];
   paymentMethod?: string | null;
+  targetId?: string | null;
   recurringId?: string | null;
   version?: number;
 };
@@ -858,6 +860,108 @@ export function selectTagTotals(
     }));
 }
 
+export type TargetSummary = {
+  targetId: string;
+  name: string;
+  kind: MoneyTarget["kind"];
+  currency: Currency;
+  depositedMinor: bigint;
+  spentMinor: bigint;
+  balanceMinor: bigint;
+  monthDepositedMinor: bigint;
+  monthSpentMinor: bigint;
+  depositedDisplay: string;
+  spentDisplay: string;
+  balanceDisplay: string;
+  monthDepositedDisplay: string;
+  monthSpentDisplay: string;
+  transactionCount: number;
+  lastActivityOn: string | null;
+};
+
+/**
+ * Deposited, spent and remaining money per active target. A deposit is an
+ * income row tagged with the target; a payment is an expense row tagged with
+ * it. Transfers and voided rows are ignored. Rows in another currency are
+ * left out so a target always adds up in its own currency.
+ */
+export function selectTargetSummaries(
+  entries: LedgerEntryRow[],
+  targets: MoneyTarget[],
+  month?: string,
+): TargetSummary[] {
+  const active = targets.filter((target) => target.archivedAt == null);
+  const byId = new Map(active.map((target) => [target.id, target]));
+  const buckets = new Map<
+    string,
+    {
+      deposited: bigint;
+      spent: bigint;
+      monthDeposited: bigint;
+      monthSpent: bigint;
+      count: number;
+      last: string | null;
+    }
+  >();
+  for (const target of active) {
+    buckets.set(target.id, {
+      deposited: 0n,
+      spent: 0n,
+      monthDeposited: 0n,
+      monthSpent: 0n,
+      count: 0,
+      last: null,
+    });
+  }
+
+  for (const entry of entries) {
+    if (entry.voidedAt != null || entry.targetId == null) continue;
+    if (entry.kind !== "income" && entry.kind !== "expense") continue;
+    const target = byId.get(entry.targetId);
+    const bucket = target ? buckets.get(target.id) : null;
+    if (!target || !bucket) continue;
+    if (entry.currency !== target.currency) continue;
+    const inMonth = month ? entry.occurredOn.startsWith(month) : false;
+    if (entry.kind === "income") {
+      bucket.deposited += entry.amountMinor;
+      if (inMonth) bucket.monthDeposited += entry.amountMinor;
+    } else {
+      bucket.spent += entry.amountMinor;
+      if (inMonth) bucket.monthSpent += entry.amountMinor;
+    }
+    bucket.count += 1;
+    if (!bucket.last || entry.occurredOn > bucket.last) {
+      bucket.last = entry.occurredOn;
+    }
+  }
+
+  return active.map((target) => {
+    const bucket = buckets.get(target.id)!;
+    const balanceMinor = bucket.deposited - bucket.spent;
+    return {
+      targetId: target.id,
+      name: target.name,
+      kind: target.kind,
+      currency: target.currency,
+      depositedMinor: bucket.deposited,
+      spentMinor: bucket.spent,
+      balanceMinor,
+      monthDepositedMinor: bucket.monthDeposited,
+      monthSpentMinor: bucket.monthSpent,
+      depositedDisplay: formatMinor(bucket.deposited, target.currency),
+      spentDisplay: formatMinor(bucket.spent, target.currency),
+      balanceDisplay: formatMinor(balanceMinor, target.currency),
+      monthDepositedDisplay: formatMinor(
+        bucket.monthDeposited,
+        target.currency,
+      ),
+      monthSpentDisplay: formatMinor(bucket.monthSpent, target.currency),
+      transactionCount: bucket.count,
+      lastActivityOn: bucket.last,
+    };
+  });
+}
+
 export type FrequentExpense = {
   description: string;
   amountMinor: bigint;
@@ -865,6 +969,7 @@ export type FrequentExpense = {
   categoryId: string;
   accountId: string;
   paymentMethod: string | null;
+  targetId: string | null;
   count: number;
   display: string;
 };
@@ -897,6 +1002,7 @@ export function selectFrequentExpenses(
       categoryId: entry.categoryId,
       accountId: entry.accountId,
       paymentMethod: entry.paymentMethod ?? null,
+      targetId: entry.targetId ?? null,
       count: 1,
       display: formatMinor(entry.amountMinor, entry.currency),
     });

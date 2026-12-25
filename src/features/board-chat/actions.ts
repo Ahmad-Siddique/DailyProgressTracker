@@ -30,6 +30,9 @@ export const MAX_GOAL_ITEMS = 30;
 export const MAX_GOAL_CUSTOM_FIELDS = 20;
 export const MAX_GOAL_FIELD_LABEL = 60;
 export const MAX_GOAL_FIELD_VALUE = 500;
+const MAX_CHOICE_QUESTION = 200;
+const MAX_CHOICE_OPTIONS = 6;
+const MAX_CHOICE_OPTION = 40;
 const MAX_AMOUNT_MAJOR = 1_000_000_000_000;
 
 const UUID_RE =
@@ -908,6 +911,42 @@ export function parseBoardChatAction(
       action.title = raw.title.trim().slice(0, MAX_GOAL_TITLE);
     }
     return { ok: true, action };
+  }
+
+  if (type === "ask_choice") {
+    const questionText =
+      typeof raw.question === "string"
+        ? raw.question
+        : typeof raw.text === "string"
+          ? raw.text
+          : "";
+    const question = questionText.trim().slice(0, MAX_CHOICE_QUESTION);
+    const rawOptions = Array.isArray(raw.options)
+      ? raw.options
+      : Array.isArray(raw.choices)
+        ? raw.choices
+        : null;
+    if (!question || !rawOptions) return { ok: false };
+    const options: string[] = [];
+    for (const entry of rawOptions) {
+      const value =
+        typeof entry === "string"
+          ? entry.trim().slice(0, MAX_CHOICE_OPTION)
+          : isRecord(entry) && typeof entry.label === "string"
+            ? entry.label.trim().slice(0, MAX_CHOICE_OPTION)
+            : "";
+      if (!value) continue;
+      if (options.some((option) => option.toLowerCase() === value.toLowerCase())) {
+        continue;
+      }
+      options.push(value);
+      if (options.length >= MAX_CHOICE_OPTIONS) break;
+    }
+    if (options.length < 2) return { ok: false };
+    return {
+      ok: true,
+      action: { type: "ask_choice", question, options },
+    };
   }
 
   // delete_goal_item

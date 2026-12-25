@@ -2,11 +2,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
+import type { Theme } from "@/types/database";
 
 export type ProfilePrefs = {
   id: string;
   timezone: string;
-  theme: "light" | "dark" | "system" | null;
+  theme: Theme | null;
   remindersEnabled: boolean;
   reportingCurrency: "PKR" | "USD";
   defaultBoardId: string | null;

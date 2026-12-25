@@ -18,7 +18,12 @@ export function followUpChips(
   context: FollowUpContext,
 ): FollowUpChip[] {
   const last = results[results.length - 1];
-  if (last && (last.status === "needs_confirm" || last.status === "needs_board")) {
+  if (
+    last &&
+    (last.status === "needs_confirm" ||
+      last.status === "needs_board" ||
+      last.status === "needs_choice")
+  ) {
     return [];
   }
   const applied = results.filter((result) => result.status === "applied");
@@ -139,4 +144,59 @@ export function followUpChips(
       return true;
     })
     .slice(0, 3);
+}
+
+/**
+ * Fallback answer chips when the model asks a question that lists options in
+ * plain text ("Should it be daily, weekly or monthly?"), without an
+ * ask_choice action. Returns an empty list for every other question.
+ */
+export function answerChoicesFromText(text: string): string[] {
+  const trimmed = text.trim();
+  if (!trimmed.endsWith("?")) return [];
+  const questionStart = Math.max(
+    trimmed.lastIndexOf(".", trimmed.length - 2),
+    trimmed.lastIndexOf("!", trimmed.length - 2),
+    trimmed.lastIndexOf("\n", trimmed.length - 2),
+  );
+  let question = trimmed.slice(questionStart + 1).trim();
+  question = question.replace(/\?+$/, "").trim();
+  if (!question || question.length > 160) return [];
+
+  const keyword =
+    /(?:choose|pick|select|prefer|between|should (?:it|this|that|the [a-z]+)(?: [a-z]+)? be|make (?:it|this)|is (?:it|this|that|the [a-z]+))\s+(.+)$/i.exec(
+      question,
+    );
+  let listText = keyword?.[1] ?? question;
+  if (!keyword) {
+    listText = listText.replace(
+      /^(?:do you want|would you like|which (?:one )?do you want|which one|what should (?:it|this|that) be)[:,]?\s+/i,
+      "",
+    );
+    listText = listText.replace(/^(?:it|this|that) to be\s+/i, "");
+  }
+  listText = listText.replace(/^[a-z ]+:\s*/i, "").trim();
+  if (!listText) return [];
+
+  const hasSeparator = /\s*\/\s*|,\s*|\bor\b/i.test(listText);
+  if (!hasSeparator) return [];
+
+  const parts = listText
+    .split(/\s*\/\s*|,\s*(?:or\s+)?|\s+or\s+/i)
+    .map((part) => part.replace(/^["“”'`]+|["“”'`.]+$/g, "").trim())
+    .filter(Boolean);
+  if (parts.length < 2 || parts.length > 4) return [];
+
+  const options: string[] = [];
+  for (const part of parts) {
+    if (part.length > 24) return [];
+    if (part.split(/\s+/).length > 3) return [];
+    if (!/^[A-Za-z0-9][A-Za-z0-9 +&_-]*$/.test(part)) return [];
+    const label = part[0]!.toUpperCase() + part.slice(1);
+    if (options.some((option) => option.toLowerCase() === label.toLowerCase())) {
+      continue;
+    }
+    options.push(label);
+  }
+  return options.length >= 2 ? options : [];
 }

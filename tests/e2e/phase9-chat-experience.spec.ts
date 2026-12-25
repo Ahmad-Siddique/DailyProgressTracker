@@ -271,4 +271,176 @@ test.describe("Chat experience", () => {
     ).toBeVisible();
     await dialog.getByRole("button", { name: "Make chat smaller" }).click();
   });
+
+  test("answers a choice chip and uses inline sub-goal card actions", async ({
+    page,
+  }) => {
+    const ITEM_2 = "66666666-6666-4666-8666-666666666666";
+    const ITEM_3 = "77777777-7777-4777-8777-777777777777";
+    const items = [
+      { id: ITEM_ID, title: "Read the book", status: "not_started" },
+      { id: ITEM_2, title: "Build a CLI", status: "not_started" },
+    ];
+    const resolveBodies: Array<Record<string, unknown>> = [];
+    const messageBodies: Array<Record<string, unknown>> = [];
+    let messages = 0;
+    await page.route("**/api/board-chat", async (route) => {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      if (body.kind === "resolve") {
+        resolveBodies.push(body);
+        const action = body.action as Record<string, unknown>;
+        if (action.type === "update_goal_item") {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              result: {
+                action,
+                status: "applied",
+                message: "Marked “Read the book” as Done",
+                goalId: GOAL_ID,
+                itemId: ITEM_ID,
+                items: [
+                  { id: ITEM_ID, title: "Read the book", status: "done" },
+                ],
+                changes: [
+                  { label: "Status", from: "Not started", to: "Done" },
+                ],
+                undo: {
+                  kind: "columns",
+                  table: "goal_items",
+                  id: ITEM_ID,
+                  previous: {
+                    status: "not_started",
+                    status_changed_at: "2026-12-01T00:00:00Z",
+                  },
+                },
+              },
+            }),
+          });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            result: {
+              action,
+              status: "applied",
+              message: "Added “Write notes” to goal “Read more”",
+              goalId: GOAL_ID,
+              itemId: ITEM_3,
+              items: [{ id: ITEM_3, title: "Write notes", status: "not_started" }],
+              undo: { kind: "remove", table: "goal_items", ids: [ITEM_3] },
+            },
+          }),
+        });
+        return;
+      }
+      messages += 1;
+      messageBodies.push(body);
+      if (messages === 1) {
+        await route.fulfill({
+          status: 200,
+          contentType: "text/event-stream",
+          body: sse([
+            { type: "delta", text: "How often should this habit run?" },
+            {
+              type: "action",
+              result: {
+                action: {
+                  type: "ask_choice",
+                  question: "How often should this habit run?",
+                  options: ["Daily", "Weekly", "Monthly"],
+                },
+                status: "needs_choice",
+                message: "How often should this habit run?",
+                choices: ["Daily", "Weekly", "Monthly"],
+              },
+            },
+            { type: "done", model: "fake-free" },
+          ]),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: sse([
+          { type: "delta", text: "Created **Read more** with two sub-goals." },
+          {
+            type: "action",
+            result: {
+              action: {
+                type: "create_goal",
+                title: "Read more",
+                goalType: "project",
+                items: ["Read the book", "Build a CLI"],
+              },
+              status: "applied",
+              message: "Created goal “Read more” with 2 sub-goals",
+              goalId: GOAL_ID,
+              items,
+              undo: { kind: "remove", table: "goals", ids: [GOAL_ID] },
+            },
+          },
+          { type: "done", model: "fake-free" },
+        ]),
+      });
+    });
+
+    await loginOwner(page);
+    await page.goto("/goals");
+    await askButton(page).click();
+    const dialog = chatDialog(page);
+    await sendText(page, "Add a reading habit");
+
+    const chips = dialog.getByTestId("chat-answer-chip");
+    await expect(chips).toHaveCount(3);
+    await chips.filter({ hasText: "Weekly" }).click();
+    await expect(dialog.locator("strong", { hasText: "Read more" })).toBeVisible();
+    expect(messageBodies[1]?.text).toBe("Weekly");
+    await expect(chips.filter({ hasText: "Weekly" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(chips.filter({ hasText: "Daily" })).toBeDisabled();
+
+    const goalCard = dialog
+      .getByTestId("chat-action-card")
+      .filter({ hasText: "Created goal" });
+    await expect(goalCard.getByTestId("chat-card-items")).toContainText(
+      "Read the book",
+    );
+    await goalCard
+      .getByRole("button", { name: "Mark “Read the book” done" })
+      .click();
+    await expect(
+      dialog
+        .getByTestId("chat-action-card")
+        .filter({ hasText: "Marked “Read the book” as Done" }),
+    ).toBeVisible();
+    expect(resolveBodies[0]).toMatchObject({
+      kind: "resolve",
+      action: { type: "update_goal_item", itemId: ITEM_ID, status: "done" },
+    });
+    await expect(
+      goalCard.getByRole("button", { name: "Mark “Read the book” done" }),
+    ).toHaveCount(0);
+    await expect(goalCard.getByText("Build a CLI")).toBeVisible();
+
+    await goalCard.getByTestId("chat-add-subgoal").click();
+    await goalCard.getByLabel("New sub-goal title").fill("Write notes");
+    await goalCard.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(goalCard.getByText("Write notes")).toBeVisible();
+    expect(resolveBodies[1]).toMatchObject({
+      kind: "resolve",
+      action: { type: "add_goal_item", goalId: GOAL_ID, title: "Write notes" },
+    });
+    await expect(
+      dialog
+        .getByTestId("chat-action-card")
+        .filter({ hasText: "Added “Write notes”" }),
+    ).toBeVisible();
+  });
 });

@@ -49,6 +49,7 @@ export function TransactionList({
   const [query, setQuery] = React.useState("");
   const [tagFilter, setTagFilter] = React.useState<string | null>(null);
   const [methodFilter, setMethodFilter] = React.useState<PaymentMethod | "">("");
+  const [targetFilter, setTargetFilter] = React.useState<string>("");
   const [visible, setVisible] = React.useState(20);
   const [status, setStatus] = React.useState<string | null>(null);
 
@@ -57,6 +58,9 @@ export function TransactionList({
   );
   const accountName = new Map(
     data.accounts.map((account) => [account.id, account.name]),
+  );
+  const targetName = new Map(
+    data.targets.map((target) => [target.id, target.name]),
   );
 
   const rate = selectFxRateForMonth(data.rates, month);
@@ -76,6 +80,7 @@ export function TransactionList({
         methodFilter === "" ||
         normalizePaymentMethod(e.paymentMethod) === methodFilter,
     )
+    .filter((e) => targetFilter === "" || e.targetId === targetFilter)
     .filter(
       (e) => !selectedCategoryId || e.categoryId === selectedCategoryId,
     )
@@ -84,7 +89,8 @@ export function TransactionList({
       const category = e.categoryId
         ? (categoryName.get(e.categoryId) ?? "")
         : "";
-      return `${e.note ?? ""} ${category} ${e.paymentMethod ?? ""}`
+      const target = e.targetId ? (targetName.get(e.targetId) ?? "") : "";
+      return `${e.note ?? ""} ${category} ${e.paymentMethod ?? ""} ${target}`
         .toLowerCase()
         .includes(search);
     })
@@ -172,6 +178,19 @@ export function TransactionList({
             </option>
           ))}
         </select>
+        <select
+          aria-label="Filter by target"
+          className="db-input w-full sm:w-auto"
+          value={targetFilter}
+          onChange={(e) => setTargetFilter(e.target.value)}
+        >
+          <option value="">All targets</option>
+          {data.targets.map((target) => (
+            <option key={target.id} value={target.id}>
+              {target.name}
+            </option>
+          ))}
+        </select>
       </div>
 
       {tagTotals.length > 0 ? (
@@ -233,10 +252,14 @@ export function TransactionList({
                   const account = accountName.get(entry.accountId) ?? "Account";
                   const note = entry.note?.trim() ?? "";
                   const title = note || category;
+                  const target = entry.targetId
+                    ? (targetName.get(entry.targetId) ?? null)
+                    : null;
                   const meta = [
                     note ? category : null,
                     account,
                     entry.paymentMethod,
+                    target,
                   ]
                     .filter(Boolean)
                     .join(" · ");

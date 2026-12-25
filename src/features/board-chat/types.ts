@@ -150,6 +150,13 @@ export type DeleteGoalItemAction = {
   title?: string;
 };
 
+/** The assistant asks a question with 2 to 6 tappable answers. */
+export type AskChoiceAction = {
+  type: "ask_choice";
+  question: string;
+  options: string[];
+};
+
 export type BoardChatAction =
   | CreateTaskAction
   | UpdateTaskAction
@@ -163,7 +170,8 @@ export type BoardChatAction =
   | AddGoalItemsAction
   | UpdateGoalItemAction
   | DeleteGoalAction
-  | DeleteGoalItemAction;
+  | DeleteGoalItemAction
+  | AskChoiceAction;
 
 export type BoardChatActionType = BoardChatAction["type"];
 
@@ -181,6 +189,7 @@ export const BOARD_CHAT_ACTION_TYPES: readonly BoardChatActionType[] = [
   "update_goal_item",
   "delete_goal",
   "delete_goal_item",
+  "ask_choice",
 ];
 
 /** The Goals assistant may only run goal and sub-goal actions. */
@@ -192,6 +201,7 @@ export const GOAL_CHAT_ACTION_TYPES: readonly BoardChatActionType[] = [
   "update_goal_item",
   "delete_goal",
   "delete_goal_item",
+  "ask_choice",
 ];
 
 export type BoardChatScope = "board" | "goals";
@@ -212,11 +222,20 @@ export type BoardChatActionStatus =
   | "applied"
   | "needs_board"
   | "needs_confirm"
+  /** The owner must pick one of the answer chips. */
+  | "needs_choice"
   | "failed"
   /** Client-only: the owner dismissed a confirmation card. */
   | "cancelled"
   /** The owner pressed Undo on an applied change. */
   | "undone";
+
+/** One sub-goal shown on a result card for inline quick actions. */
+export type BoardChatItem = {
+  id: string;
+  title: string;
+  status: GoalItemStatus;
+};
 
 /** One before -> after line shown on an update card. */
 export type BoardChatActionChange = {
@@ -286,6 +305,12 @@ export type BoardChatActionResult = {
   itemId?: string;
   /** Ids of every sub-goal one add_goal_items action created. */
   itemIds?: string[];
+  /** Sub-goals of the goal this card changed, for inline quick actions. */
+  items?: BoardChatItem[];
+  /** Tappable answers when status is needs_choice. */
+  choices?: string[];
+  /** Client-only: the answer the owner tapped on a needs_choice card. */
+  answered?: string;
   /** Before -> after lines for an update or a move. */
   changes?: BoardChatActionChange[];
   /** Extra lines shown inside a confirmation or result card. */

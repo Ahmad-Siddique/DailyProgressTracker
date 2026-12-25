@@ -18,6 +18,7 @@ export function mapLedgerRow(row: Record<string, unknown>): LedgerEntryRow {
     paymentMethod: row.payment_method
       ? normalizePaymentMethod(row.payment_method)
       : null,
+    targetId: row.target_id ? String(row.target_id) : null,
     recurringId: row.recurring_id ? String(row.recurring_id) : null,
     version: Number(row.version ?? 1),
   };

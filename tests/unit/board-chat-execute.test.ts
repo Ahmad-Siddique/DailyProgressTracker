@@ -1568,4 +1568,67 @@ describe("board chat boards and goals", () => {
     expect(taskUndone.message).toBe("Undid: restored the task.");
     expect(db.tasks.some((task) => task.id === TASK_DONE)).toBe(true);
   });
+
+  it("returns choice chips and sub-goal items for inline card actions", async () => {
+    const db = makeDb();
+    const supabase = createFakeSupabase(db);
+    const before = db.goals.length + db.goalItems.length;
+
+    const choice = await executeBoardChatAction(
+      supabase,
+      {
+        type: "ask_choice",
+        question: "Should this habit be daily, weekly or monthly?",
+        options: ["Daily", "Weekly", "Monthly"],
+      },
+      { userId: USER },
+    );
+    expect(choice).toMatchObject({
+      status: "needs_choice",
+      message: "Should this habit be daily, weekly or monthly?",
+      choices: ["Daily", "Weekly", "Monthly"],
+    });
+    expect(db.goals.length + db.goalItems.length).toBe(before);
+
+    const created = await executeBoardChatAction(
+      supabase,
+      {
+        type: "create_goal",
+        title: "Read more",
+        goalType: "project",
+        items: ["Pick a book", "Read 10 pages"],
+      },
+      { userId: USER },
+    );
+    expect(created.status).toBe("applied");
+    expect(created.items?.map((item) => item.title)).toEqual([
+      "Pick a book",
+      "Read 10 pages",
+    ]);
+    expect(created.items?.[0]?.id).toBeTruthy();
+    expect(created.items?.[0]?.status).toBe("not_started");
+
+    const added = await resolveBoardChatAction(
+      supabase,
+      USER,
+      { type: "add_goal_item", goalId: created.goalId!, title: "Write a note" },
+      null,
+    );
+    expect(added.status).toBe("applied");
+    expect(added.items).toEqual([
+      { id: added.itemId, title: "Write a note", status: "not_started" },
+    ]);
+
+    const firstItemId = created.items![0]!.id;
+    const done = await resolveBoardChatAction(
+      supabase,
+      USER,
+      { type: "update_goal_item", itemId: firstItemId, status: "done" },
+      null,
+    );
+    expect(done.status).toBe("applied");
+    expect(done.items).toEqual([
+      { id: firstItemId, title: "Pick a book", status: "done" },
+    ]);
+  });
 });

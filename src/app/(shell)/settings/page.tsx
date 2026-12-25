@@ -19,6 +19,8 @@ import type { ProfileRow, Theme } from "@/types/database";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
+import { THEMES, resolveThemeSetting, type BuiltInThemeId } from "@/lib/themes";
 import {
   LoadingPulse,
   PageHeader,
@@ -86,7 +88,7 @@ export default function SettingsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { pendingCount, userId } = useOffline();
-  const { theme: uiTheme, setTheme: setUiTheme } = useTheme();
+  const { theme: uiTheme, resolvedTheme, setTheme: setUiTheme } = useTheme();
   const [timezoneDraft, setTimezoneDraft] = React.useState("Asia/Karachi");
   const [showTzWarning, setShowTzWarning] = React.useState(false);
   const [status, setStatus] = React.useState<string | null>(null);
@@ -132,6 +134,17 @@ export default function SettingsPage() {
       otherMinor: BigInt(profile?.fine_other_minor ?? 0),
     });
   }, [finePeriod, fineRecords, profile]);
+
+  const activeThemeId: BuiltInThemeId | null = uiTheme === "system"
+    ? null
+    : resolveThemeSetting(uiTheme, resolvedTheme).themeId;
+
+  function modePressed(mode: "system" | "light" | "dark"): boolean {
+    if (mode === "system") return uiTheme === "system";
+    if (uiTheme === mode) return true;
+    if (mode === "light") return uiTheme === "light" || uiTheme === "sandstone";
+    return uiTheme === "dark" || uiTheme === "ink";
+  }
 
   async function persistTheme(next: Theme) {
     if (!profile) return;
@@ -351,24 +364,120 @@ export default function SettingsPage() {
       </PageSection>
 
       <PageSection title="Theme">
-      <SurfaceCard>
-      <fieldset className="space-y-3">
-        <legend className="sr-only">Theme</legend>
-        <div className="flex flex-wrap gap-2">
-          {(["light", "dark", "system"] as const).map((t) => (
-            <Button
-              key={t}
-              type="button"
-              variant={uiTheme === t ? "default" : "outline"}
-              aria-pressed={uiTheme === t}
-              disabled={saving}
-              onClick={() => void persistTheme(t)}
-            >
-              {t}
-            </Button>
-          ))}
+      <SurfaceCard className="space-y-5" data-testid="theme-picker">
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">Mode</legend>
+          <div className="flex flex-wrap gap-2">
+            {(["system", "light", "dark"] as const).map((t) => (
+              <Button
+                key={t}
+                type="button"
+                variant={modePressed(t) ? "default" : "outline"}
+                aria-pressed={modePressed(t)}
+                disabled={saving}
+                onClick={() => void persistTheme(t)}
+              >
+                {t}
+              </Button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            System follows your device light or dark setting with the default
+            look. Pick a theme below for a full restyle.
+          </p>
+        </fieldset>
+
+        <div>
+          <p className="text-sm font-medium">Themes</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {THEMES.length} looks. Tap one to apply it at once and save it to
+            your profile.
+          </p>
+          <div
+            role="group"
+            aria-label="Themes"
+            className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4"
+          >
+            {THEMES.map((theme) => {
+              const active = activeThemeId === theme.id;
+              return (
+                <button
+                  key={theme.id}
+                  type="button"
+                  data-testid={`theme-${theme.id}`}
+                  aria-pressed={active}
+                  disabled={saving}
+                  onClick={() => void persistTheme(theme.id)}
+                  className={cn(
+                    "group overflow-hidden rounded-xl border text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-60",
+                    active
+                      ? "border-primary shadow-premium ring-2 ring-primary/40"
+                      : "border-border/80 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-premium",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="block p-2.5"
+                    style={{ background: theme.preview.bg }}
+                  >
+                    <span
+                      className="flex items-center gap-1.5 px-0.5 pb-2"
+                    >
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ background: theme.preview.primary }}
+                      />
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ background: theme.preview.accent }}
+                      />
+                      <span
+                        className="h-1.5 flex-1 rounded-full opacity-30"
+                        style={{ background: theme.preview.text }}
+                      />
+                    </span>
+                    <span
+                      className="block rounded-lg p-2"
+                      style={{ background: theme.preview.card }}
+                    >
+                      <span
+                        className="block h-1.5 w-2/3 rounded-full"
+                        style={{ background: theme.preview.text, opacity: 0.85 }}
+                      />
+                      <span
+                        className="mt-1.5 block h-1.5 w-1/2 rounded-full"
+                        style={{ background: theme.preview.text, opacity: 0.35 }}
+                      />
+                      <span className="mt-2 flex gap-1.5">
+                        <span
+                          className="h-3.5 w-10 rounded-full"
+                          style={{ background: theme.preview.primary }}
+                        />
+                        <span
+                          className="h-3.5 w-6 rounded-full"
+                          style={{ background: theme.preview.accent }}
+                        />
+                      </span>
+                    </span>
+                  </span>
+                  <span className="flex items-center justify-between gap-2 border-t border-border/60 bg-card px-3 py-2">
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium">
+                        {theme.name}
+                      </span>
+                      <span className="block truncate text-[0.7rem] text-muted-foreground">
+                        {theme.tagline}
+                      </span>
+                    </span>
+                    <span className="shrink-0 rounded-full border border-border/70 bg-muted/60 px-1.5 py-0.5 text-[0.62rem] font-medium uppercase tracking-wide text-muted-foreground">
+                      {active ? "Active" : theme.mode === "dark" ? "Dark" : "Light"}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </fieldset>
       </SurfaceCard>
       </PageSection>
 

@@ -12,6 +12,10 @@ Selecting a category row filters the transaction list to that category. Converte
 
 Each account shows name, currency, opening balance, and derived balance from `selectAccountBalance`. Empty: "No accounts" and Add account. Archived accounts sit in a disclosure and are omitted from pickers.
 
+### Targets
+
+Targets sit above the entry form and track pots such as a monthly allowance, a committee, or an investment. Starter targets (Monthly Allowance, Committee, Investment) are seeded once for an owner with none. Each card shows deposited, spent, balance, this-month spent, a progress bar, and Deposit and Archive buttons. The deposit form takes target, account, amount, category, date, and note; a deposit writes an income entry tagged with the target, so it adds to the account balance and to income for the month. The entry form has a "Pay from target (optional)" picker for expenses; picking a target shows the balance after the payment in a hint line. The transaction list shows the target on each row, and an "All targets" filter narrows the list. New targets take name, kind, and currency.
+
 ### Ledger
 
 The transaction list is scoped to the selected month, newest first, and grouped by day with Today, Yesterday, and dated headers. It has kind and category filters, a search box on the description and category, and a show-more control. A row shows the description as its title, or the category when there is no description, then the category and account, and the native amount. Voided rows stay in the list. Empty result, including an empty search: "No entries match."
@@ -52,7 +56,9 @@ Loading, error, pending, and offline follow `docs/ux.md`. A money conflict names
 
 ## Data ownership and constraints
 
-Money owns `accounts`, `categories`, `fx_rates`, `ledger_entries`, `transfer_groups`, and `budgets`.
+Money owns `accounts`, `categories`, `fx_rates`, `ledger_entries`, `transfer_groups`, `budgets`, and `money_targets`.
+
+- A target has a name, a kind (`allowance`, `committee`, `investment`, `savings`, or `other`), a currency, and an archive date. Its balance is derived: tagged income minus tagged expenses. Voided rows, transfers, and other currencies do not count. Archiving removes it from pickers and cards; its ledger rows keep the target link.
 
 - Account currency is PKR or USD and does not change after the first posted entry. Opening balance is a signed `bigint` anchor. It is not a ledger row.
 - A normal expense or income inherits the account currency. The client cannot submit a different currency. The server rejects a mismatch.
@@ -199,3 +205,7 @@ Offline money edits queue with the base version (`docs/pwa.md`). A version misma
 18. Given two expenses tagged `trip` in one month, when the list renders, then the `trip` chip shows their total and filters the list to both.
 19. Given a category at 85% of its budget, when the Money screen renders, then Budget watch lists it at 85% and the budget row shows 85% used.
 20. Given a monthly budget of 30000 minor and 12000 spent on day 9, when Today opens, then Safe to spend shows the remaining share of the 23 days left, today included.
+21. Given a target with a 20,000 deposit and a 350 tagged expense, when `selectTargetSummaries` runs, then deposited is PKR 20,000.00, spent is PKR 350.00, and balance is PKR 19,650.00.
+22. Given a voided tagged expense, a transfer, and a tagged row in another currency, when the target summary runs, then none of them changes deposited, spent, or the balance.
+23. Given an owner with no targets, when starter defaults seed, then Monthly Allowance, Committee, and Investment exist in the reporting currency.
+24. Given an expense tagged to a target, when the transaction list renders, then the row shows the target name and the "All targets" filter narrows the list to rows with that target.

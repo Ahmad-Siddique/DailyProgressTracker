@@ -220,6 +220,15 @@ export default defineConfig({
         viewport: { width: 1280, height: 800 },
       },
     },
+    {
+      name: "phase10-desktop",
+      testMatch: /phase10-.*\.spec\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: phase1Base,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
   ],
   webServer: [
     {

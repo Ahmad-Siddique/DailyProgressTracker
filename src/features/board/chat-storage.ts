@@ -50,6 +50,7 @@ function sanitizeResult(raw: unknown): BoardChatActionResult | null {
     raw.status !== "applied" &&
     raw.status !== "needs_board" &&
     raw.status !== "needs_confirm" &&
+    raw.status !== "needs_choice" &&
     raw.status !== "failed" &&
     raw.status !== "cancelled" &&
     raw.status !== "undone"
